@@ -1,0 +1,373 @@
+"""FastAPI application entry point for SAATHI MVP."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from typing import Literal
+
+from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.config import settings
+from app.languages import (
+    DEMONSTRABLE_LANGUAGES,
+    LANGUAGE_REGISTRY,
+    detect_script_language,
+    normalize_language_code,
+)
+from app.models.schemas import (
+    AskRequest,
+    AskResponse,
+    CapabilitiesResponse,
+    ComparisonResult,
+    DebugTextIntentRequest,
+    HealthResponse,
+    ModelRuntimeInfo,
+    ObservationResult,
+    SessionActionRequest,
+    SessionStateResponse,
+    TranscriptionResult,
+)
+from app.services.comparison import compare_observations
+from app.services.nlu import nlu_service
+from app.services.qa import answer_question
+from app.services.session_store import session_store
+from app.services.speech import SpeechAudioError, speech_service
+from app.services.vision import vision_service
+
+
+def _get_model_runtime_info() -> ModelRuntimeInfo:
+    return ModelRuntimeInfo(
+        vision_model=vision_service.model_name if vision_service.is_loaded else settings.yolo_model,
+        vision_loaded=vision_service.is_loaded,
+        vision_error=vision_service.load_error,
+        speech_model=f"faster-whisper-{settings.whisper_model}",
+        speech_loaded=speech_service.is_loaded,
+        speech_error=speech_service.load_error,
+        nlu_model="paraphrase-multilingual-MiniLM-L12-v2-int8",
+        nlu_loaded=nlu_service.is_loaded,
+        nlu_error=nlu_service.load_error,
+        configured_device=settings.device,
+        active_device=vision_service.device,
+        cuda_available=vision_service.cuda_available,
+        cuda_device_name=vision_service.cuda_name,
+    )
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Preload cached AI models on startup so first user request avoids cold-start lag."""
+    settings.model_cache_dir.mkdir(parents=True, exist_ok=True)
+    if settings.preload_models_on_startup:
+        for loader in (vision_service.load_model, speech_service.load_model, nlu_service.load_model):
+            try:
+                loader()
+            except Exception:
+                pass
+        # Pre-warm secondary YOLOE-26n open-vocab model in background (non-blocking for startup)
+        try:
+            vision_service.load_open_vocab_model()
+        except Exception:
+            pass
+    yield
+    session_store.stop_and_clear("default")
+
+
+app = FastAPI(
+    title=settings.app_name,
+    version=settings.app_version,
+    description="Voice-first, multilingual AI accessibility companion MVP using YOLO11n and Faster-Whisper.",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/api/health", response_model=HealthResponse)
+async def get_health() -> HealthResponse:
+    """Return backend health and local model runtime status."""
+    models = _get_model_runtime_info()
+    status: Literal["ok", "degraded"] = (
+        "degraded" if (models.vision_error or models.speech_error) else "ok"
+    )
+    return HealthResponse(
+        status=status,
+        app_name=settings.app_name,
+        version=settings.app_version,
+        models=models,
+    )
+
+
+@app.get("/api/capabilities", response_model=CapabilitiesResponse)
+async def get_capabilities() -> CapabilitiesResponse:
+    """Return model status, 22 Eighth Schedule language capability registry, and offline/privacy info."""
+    entries = list(LANGUAGE_REGISTRY.values())
+    eighth_count = sum(1 for entry in entries if entry.eighth_schedule)
+    return CapabilitiesResponse(
+        demonstrable_languages=list(DEMONSTRABLE_LANGUAGES),
+        eighth_schedule_count=eighth_count,
+        languages=entries,
+        offline_features=[
+            "YOLO11n object detection (after initial weights download)",
+            "Faster-Whisper multilingual speech recognition (after initial model download)",
+            "Object count comparison and grounded follow-up Q&A",
+            "Localized response templates for English, Hindi, and Kannada",
+        ],
+        online_or_device_dependent_features=[
+            "First-run model weight downloads require internet connectivity",
+            "Spoken output uses browser Web Speech API voices installed on the user's OS/browser",
+        ],
+        privacy_guarantees=[
+            "Camera images and audio clips are processed in memory or deleted immediately after inference",
+            "No raw camera images or audio recordings are permanently saved",
+            "Observation and comparison records exist only in memory for the active session",
+            "Stopping awareness immediately clears session observations and comparison results",
+        ],
+        models=_get_model_runtime_info(),
+    )
+
+
+@app.post("/api/session/start", response_model=SessionStateResponse)
+async def start_session(payload: SessionActionRequest) -> SessionStateResponse:
+    """Start a new awareness session."""
+    session = session_store.start_session(payload.session_id, payload.language)
+    return session_store.to_response(session, message="Awareness session started.")
+
+
+@app.post("/api/session/pause", response_model=SessionStateResponse)
+async def pause_session(payload: SessionActionRequest) -> SessionStateResponse:
+    """Pause the current awareness session."""
+    session = session_store.pause_session(payload.session_id)
+    return session_store.to_response(session, message="Awareness session paused.")
+
+
+@app.post("/api/session/resume", response_model=SessionStateResponse)
+async def resume_session(payload: SessionActionRequest) -> SessionStateResponse:
+    """Resume the current awareness session."""
+    session = session_store.resume_session(payload.session_id)
+    return session_store.to_response(session, message="Awareness session resumed.")
+
+
+@app.post("/api/session/stop", response_model=SessionStateResponse)
+async def stop_session(
+    payload: SessionActionRequest | None = Body(default=None),
+) -> SessionStateResponse:
+    """Stop awareness and idempotently clear all session observations and comparison data."""
+    sid = (payload.session_id if payload and payload.session_id.strip() else "default").strip()
+    session = session_store.stop_and_clear(sid)
+    return session_store.to_response(session, message="Awareness stopped and session data cleared.")
+
+
+@app.post("/api/session/language", response_model=SessionStateResponse)
+async def update_session_language(payload: SessionActionRequest) -> SessionStateResponse:
+    """Set explicit preferred language for the session."""
+    if not payload.language:
+        raise HTTPException(status_code=422, detail="Language code is required.")
+    session = session_store.set_language(
+        payload.session_id,
+        payload.language,
+        is_explicit_preference=True,
+    )
+    return session_store.to_response(
+        session,
+        message=f"Active language set to {session.active_language}.",
+    )
+
+
+@app.get("/api/session/{session_id}", response_model=SessionStateResponse)
+async def get_session(session_id: str = "default") -> SessionStateResponse:
+    """Fetch current in-memory session state."""
+    session = session_store.get_or_create(session_id)
+    return session_store.to_response(session)
+
+
+@app.post("/api/transcribe", response_model=TranscriptionResult)
+async def transcribe_speech(
+    audio: UploadFile = File(...),
+    session_id: str = Form("default"),
+) -> TranscriptionResult:
+    """Transcribe real recorded speech with per-utterance language detection and semantic NLU."""
+    session = session_store.get_or_create(session_id)
+    has_obs = session.observation_1 is not None or session.observation_2 is not None
+    try:
+        audio_bytes = await audio.read()
+        result = speech_service.transcribe_audio_bytes(
+            audio_bytes=audio_bytes,
+            filename=audio.filename,
+            content_type=audio.content_type,
+            session_id=session_id,
+            current_active_language=session.active_language,
+            preferred_language=session.preferred_language,
+            session_active=(session.status == "active"),
+            has_observation=has_obs,
+            last_referenced_class=session.last_referenced_class,
+        )
+    except SpeechAudioError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Speech transcription failed: {exc}",
+        ) from exc
+
+    session_store.set_language(
+        session_id,
+        result.active_language,
+        is_explicit_preference=(result.recognized_command == "switch_language"),
+    )
+    target_cls = result.semantic_analysis.target_class if result.semantic_analysis else None
+    session_store.record_turn(
+        session_id=session_id,
+        role="user",
+        text=result.text,
+        language=result.active_language,
+        intent=result.recognized_command,
+        referenced_class=target_cls,
+    )
+    return result
+
+
+@app.post("/api/observations", response_model=ObservationResult)
+async def create_observation(
+    image: UploadFile = File(...),
+    observation_index: int = Form(...),
+    session_id: str = Form("default"),
+    language: str | None = Form(None),
+    promote_previous: bool = Form(False),
+) -> ObservationResult:
+    """Process a live camera frame through YOLO11n without saving the image to disk."""
+    if observation_index not in (1, 2):
+        raise HTTPException(
+            status_code=422,
+            detail="observation_index must be 1 or 2.",
+        )
+
+    session = session_store.get_or_create(session_id)
+    if session.status == "paused":
+        raise HTTPException(
+            status_code=409,
+            detail="Awareness session is paused. Resume the session before capturing observations.",
+        )
+
+    lang = normalize_language_code(language or session.active_language)
+    try:
+        image_bytes = await image.read()
+        obs = vision_service.analyze_image_bytes(
+            image_bytes=image_bytes,
+            observation_index=observation_index,
+            session_id=session_id,
+            language=lang,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Vision analysis failed: {exc}",
+        ) from exc
+
+    session_store.set_observation(session_id, obs, promote_previous=promote_previous)
+    return obs
+
+
+@app.post("/api/compare", response_model=ComparisonResult)
+async def compare_session_observations(payload: SessionActionRequest) -> ComparisonResult:
+    """Compare observation 1 and observation 2 in the active session."""
+    session = session_store.get_or_create(payload.session_id)
+    if session.observation_1 is None or session.observation_2 is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Both observation 1 and observation 2 must be captured before comparing.",
+        )
+
+    lang = normalize_language_code(payload.language or session.active_language)
+    comparison = compare_observations(
+        obs1=session.observation_1,
+        obs2=session.observation_2,
+        language=lang,
+    )
+    session_store.set_comparison(payload.session_id, comparison)
+    return comparison
+
+
+@app.post("/api/ask", response_model=AskResponse)
+async def ask_follow_up(payload: AskRequest) -> AskResponse:
+    """Answer a follow-up question strictly from current session observations and conversational context."""
+    session = session_store.get_or_create(payload.session_id)
+    analysis = nlu_service.analyze(
+        payload.question,
+        session_active=(session.status == "active"),
+        has_observation=(session.observation_1 is not None or session.observation_2 is not None),
+        last_referenced_class=session.last_referenced_class,
+    )
+    resp = answer_question(
+        session=session,
+        question=payload.question,
+        language_override=payload.language,
+        analysis=analysis,
+    )
+    session_store.record_turn(
+        session_id=payload.session_id,
+        role="assistant",
+        text=resp.answer,
+        language=resp.language,
+        intent=analysis.semantic_intent,
+        referenced_class=resp.referenced_class,
+    )
+    return resp
+
+
+@app.post("/api/debug/text-intent", response_model=TranscriptionResult)
+async def debug_evaluate_text_intent(payload: DebugTextIntentRequest) -> TranscriptionResult:
+    """Developer-only endpoint passing direct text through the same NLU + command pipeline as speech."""
+    import time
+
+    t0 = time.perf_counter()
+    session = session_store.get_or_create(payload.session_id)
+    has_obs = session.observation_1 is not None or session.observation_2 is not None
+    script_lang = detect_script_language(payload.text)
+    lang = normalize_language_code(payload.language or script_lang or session.active_language)
+
+    analysis = nlu_service.analyze(
+        payload.text,
+        session_active=(session.status == "active"),
+        has_observation=has_obs,
+        last_referenced_class=session.last_referenced_class,
+    )
+    nlu_ms = round((time.perf_counter() - t0) * 1000, 2)
+
+    next_lang = analysis.target_language if (analysis.command_intent == "switch_language" and analysis.target_language) else lang
+    session_store.set_language(
+        payload.session_id,
+        next_lang,
+        is_explicit_preference=(analysis.command_intent == "switch_language"),
+    )
+    session_store.record_turn(
+        session_id=payload.session_id,
+        role="user",
+        text=payload.text,
+        language=next_lang,
+        intent=analysis.command_intent,
+        referenced_class=analysis.target_class,
+    )
+    entry = LANGUAGE_REGISTRY.get(next_lang)
+    return TranscriptionResult(
+        session_id=payload.session_id,
+        text=payload.text,
+        detected_language=next_lang,
+        detected_language_name=entry.name if entry else next_lang,
+        language_confidence=1.0,
+        duration_seconds=0.0,
+        recognized_command=analysis.command_intent,
+        semantic_analysis=analysis,
+        target_language=analysis.target_language,
+        active_language=next_lang,
+        language_supported_for_speech_templates=(next_lang in DEMONSTRABLE_LANGUAGES),
+        timing_ms={"decode_ms": 0.0, "stt_ms": 0.0, "nlu_ms": nlu_ms, "total_ms": nlu_ms},
+    )

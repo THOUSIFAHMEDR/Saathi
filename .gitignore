@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+
+# AI model weights and caches (downloaded on first setup, never commit)
+*.pt
+*.onnx
+*.bin
+.model_cache/
+models/
+
+# Node / Frontend
+node_modules/
+dist/
+.vite/
+
+# Environment & IDE
+.env
+.env.local
+.vscode/
+.idea/
+*.log
+# Additional AI models
+/mobileclip2_b.ts
+*.safetensors
+
+# Error logs
+kernel.errors.txt
+
+# Sensitive recordings
+*.wav
+
+# Environment files
+.env.*
+!.env.example
+
+/mobileclip2_b.ts
+kernel.errors.txt
+*.safetensors
+
+*.tsbuildinfo

@@ -1,0 +1,90 @@
+[
+  {
+    "id": "smartphone",
+    "file": "smartphone.jpg",
+    "query": "smartphone mobile phone desk",
+    "source_title": "File:A Guy is use of smart phone on the desk.jpg",
+    "license": "CC BY-SA 4.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:A_Guy_is_use_of_smart_phone_on_the_desk.jpg"
+  },
+  {
+    "id": "charger_cable",
+    "file": "charger_cable.jpg",
+    "query": "usb phone charger cable adapter",
+    "source_title": "File:Apple Plug (3885641487).jpg",
+    "license": "CC BY 2.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Apple_Plug_(3885641487).jpg"
+  },
+  {
+    "id": "keys",
+    "file": "keys.jpg",
+    "query": "house keys keychain",
+    "source_title": "File:A hand holds a set of keys.jpg",
+    "license": "CC BY 2.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:A_hand_holds_a_set_of_keys.jpg"
+  },
+  {
+    "id": "wallet",
+    "file": "wallet.jpg",
+    "query": "leather wallet",
+    "source_title": "File:Aarong leather wallet.jpg",
+    "license": "CC BY-SA 4.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Aarong_leather_wallet.jpg"
+  },
+  {
+    "id": "water_bottle",
+    "file": "water_bottle.jpg",
+    "query": "water bottle plastic desk",
+    "source_title": "File:Wikimania 2021 Kharkiv Wikimedia meetup by Kharkivian 06.jpg",
+    "license": "CC BY-SA 4.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Wikimania_2021_Kharkiv_Wikimedia_meetup_by_Kharkivian_06.jpg"
+  },
+  {
+    "id": "notebook_pen",
+    "file": "notebook_pen.jpg",
+    "query": "notebook pen desk",
+    "source_title": "File:Desk-laptop-notebook-pen (23958719819).jpg",
+    "license": "CC0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Desk-laptop-notebook-pen_(23958719819).jpg"
+  },
+  {
+    "id": "headphones_1",
+    "file": "headphones_1.jpg",
+    "query": "Sony MDR headphones",
+    "source_title": "File:SONY MDR-CD900ST.jpg",
+    "license": "CC BY-SA 4.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:SONY_MDR-CD900ST.jpg"
+  },
+  {
+    "id": "earphones_1",
+    "file": "earphones_1.jpg",
+    "query": "earphones jack white",
+    "source_title": "File:Bantam answering machine Wiring harness (9545313596).jpg",
+    "license": "CC BY 2.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Bantam_answering_machine_Wiring_harness_(9545313596).jpg"
+  },
+  {
+    "id": "remote_control_1",
+    "file": "remote_control_1.jpg",
+    "query": "TV remote control black",
+    "source_title": "File:A tv remote control in hand.jpg",
+    "license": "CC BY-SA 4.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:A_tv_remote_control_in_hand.jpg"
+  },
+  {
+    "id": "ceiling_fan_1",
+    "file": "ceiling_fan_1.jpg",
+    "query": "ceiling fan wooden blades",
+    "source_title": "File:1990s home computer office New Orleans.jpg",
+    "license": "CC BY-SA 4.0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:1990s_home_computer_office_New_Orleans.jpg"
+  },
+  {
+    "id": "shoes_1",
+    "file": "shoes_1.jpg",
+    "query": "running shoes pair",
+    "source_title": "File:Dutton and Thorowgood running shoes, 1860-1865, leather, thought to be the oldest running shoes now in existence - Bata Shoe Museum - DSC00760.JPG",
+    "license": "CC0",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Dutton_and_Thorowgood_running_shoes,_1860-1865,_leather,_thought_to_be_the_oldest_running_shoes_now_in_existence_-_Bata_Shoe_Museum_-_DSC00760.JPG"
+  }
+]
