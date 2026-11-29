@@ -150,6 +150,20 @@ _ENTITY_ALIASES: dict[str, tuple[str, ...]] = {
     "clock": ("clock", "watch", "घड़ी", "ಗಡಿಯಾರ"),
     "potted plant": ("plant", "plants", "पौधा", "ಗಿಡ"),
     "umbrella": ("umbrella", "छाता", "ಕೊಡೆ"),
+    "headphones": ("headphones", "headphone", "headset", "headsets", "हेडफ़ोन", "हेडफोन", "ಹೆಡ್‌ಫೋನ್", "ಹೆಡ್ಫೋನ್"),
+    "earphones": ("earphones", "earphone", "earbuds", "earbud", "ईयरफ़ोन", "इयरफ़ोन", "ಇಯರ್‌ಫೋನ್"),
+    "fan": ("fan", "ceiling fan", "fans", "पंखा", "पंखे", "ಫ್ಯಾನ್"),
+    "shoes": ("shoes", "shoe", "sneakers", "sandals", "slippers", "footwear", "जूते", "जूता", "ಚಪ್ಪಲಿ", "ಶೂ"),
+    "pen": ("pen", "pens", "pencil", "pencils", "marker", "कलम", "पेन", "पेंसिल", "ಪೆನ್", "ಪೆನ್ಸಿಲ್"),
+    "spectacles": ("spectacles", "glasses", "eyeglasses", "specs", "चश्मा", "चश्मे", "ಕನ್ನಡಕ"),
+    "key": ("key", "keys", "चाबी", "चाबियाँ", "चाबियां", "ಕೀ", "ಬೀಗದ ಕೈ"),
+    "charger": ("charger", "chargers", "adapter", "power adapter", "चार्जर", "ಚಾರ್ಜರ್"),
+    "cable": ("cable", "cables", "cord", "usb cable", "wire", "केबल", "तार", "ಕೇಬಲ್"),
+    "wallet": ("wallet", "wallets", "purse", "बटुआ", "पर्स", "ಪರ್ಸ್"),
+    "window": ("window", "windows", "खिड़की", "खिड़कियाँ", "ಕಿಟಕಿ"),
+    "notebook": ("notebook", "notebooks", "notepad", "नोटबुक", "कॉपी", "ನೋಟ್‌ಬುಕ್"),
+    "remote": ("remote", "remote control", "remotes", "रिमोट", "ರಿಮೋಟ್"),
+    "bag": ("bag", "bags", "handbag", "थैला", "बैग", "ಚೀಲ"),
 }
 
 _PRONOUN_CUES = (

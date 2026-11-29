@@ -135,3 +135,28 @@ def test_camera_angle_shift_triggers_warning():
     assert comp.reliability == "low"
     assert comp.angle_warning is not None
     assert "shifted" in comp.spoken_summary.lower()
+
+
+def test_vision_vocab_normalization_and_thresholds():
+    from app.services.vision_vocab import get_class_report_threshold, normalize_detected_class
+    from app.services.response_builder import build_observation_summary
+
+    assert normalize_detected_class("head phone") == "headphones"
+    assert normalize_detected_class("Power Adapter Charger") == "charger"
+    assert normalize_detected_class("pen/pencil") == "pen"
+    assert get_class_report_threshold("cell phone", 0.40) == 0.56
+    assert get_class_report_threshold("headphones", 0.40) == 0.28
+
+    raw = [
+        (120, "head phone", 0.37, (100.0, 100.0, 300.0, 300.0)),
+        (67, "cell phone", 0.45, (320.0, 120.0, 420.0, 260.0)),  # below 0.56 threshold -> uncertain
+    ]
+    reliable, uncertain, counts = parse_yolo_detections(raw, 640, 480)
+    assert [d.class_name for d in reliable] == ["headphones"]
+    assert counts == {"headphones": 1}
+    assert [d.class_name for d in uncertain] == ["cell phone"]
+
+    obs = _make_obs(1, reliable, uncertain=uncertain)
+    summary = build_observation_summary(obs, "en")
+    assert "headphones" in summary.lower()
+    assert "cell phone" not in summary.lower()

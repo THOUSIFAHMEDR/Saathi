@@ -14,7 +14,11 @@ def test_health_endpoint():
     assert data["status"] in ("ok", "degraded")
     assert data["privacy_mode"] == "in-memory-session-only"
     assert data["models"]["configured_device"] == "cpu"
-    assert data["models"]["vision_model"] == "yolo11n.pt"
+    assert data["models"]["vision_model"] in (
+        "yolo26s-objv1-150_openvino_model",
+        "yolo26s-objv1-150.pt",
+        "yolo11n.pt",
+    )
     assert data["models"]["speech_model"] == "faster-whisper-base"
 
 

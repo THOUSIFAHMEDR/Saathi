@@ -76,7 +76,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
-    description="Voice-first, multilingual AI accessibility companion MVP using YOLO11n and Faster-Whisper.",
+    description="Voice-first, multilingual AI accessibility companion MVP using YOLO26s, YOLOE-26n, and Faster-Whisper.",
     lifespan=lifespan,
 )
 
@@ -240,8 +240,9 @@ async def create_observation(
     session_id: str = Form("default"),
     language: str | None = Form(None),
     promote_previous: bool = Form(False),
+    open_vocab_classes: str | None = Form(None),
 ) -> ObservationResult:
-    """Process a live camera frame through YOLO11n without saving the image to disk."""
+    """Process a live camera frame through YOLO26s (+ selective YOLOE-26n) without saving the image to disk."""
     if observation_index not in (1, 2):
         raise HTTPException(
             status_code=422,
@@ -255,6 +256,11 @@ async def create_observation(
             detail="Awareness session is paused. Resume the session before capturing observations.",
         )
 
+    ov_classes = (
+        [c.strip() for c in open_vocab_classes.split(",") if c.strip()]
+        if open_vocab_classes
+        else None
+    )
     lang = normalize_language_code(language or session.active_language)
     try:
         image_bytes = await image.read()
@@ -263,6 +269,7 @@ async def create_observation(
             observation_index=observation_index,
             session_id=session_id,
             language=lang,
+            open_vocab_classes=ov_classes,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

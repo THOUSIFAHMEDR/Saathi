@@ -49,8 +49,32 @@ from app.services.response_builder import build_observation_summary
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
-# Parse helpers
+# Device & parse helpers
 # ---------------------------------------------------------------------------
+
+
+def detect_compute_device(preferred: str = "cpu") -> tuple[str, bool, str | None]:
+    """Detect NVIDIA CUDA availability and allow acceleration only when requested and verified."""
+    cuda_available = False
+    cuda_name: str | None = None
+    try:
+        cuda_available = bool(torch.cuda.is_available())
+        if cuda_available:
+            cuda_name = torch.cuda.get_device_name(0)
+    except Exception:
+        cuda_available = False
+
+    pref = preferred.strip().lower()
+    if pref in ("auto", "cuda", "gpu") and cuda_available:
+        try:
+            probe = torch.zeros((1, 3, 16, 16), device="cuda")
+            _ = probe + 1
+            return "cuda", True, cuda_name
+        except Exception:
+            return "cpu", False, cuda_name
+
+    return "cpu", cuda_available, cuda_name
+
 
 def parse_yolo_detections(
     raw_items: list[tuple[int, str, float, tuple[float, float, float, float]]],
@@ -171,12 +195,7 @@ class VisionService:
 
     def _detect_cuda(self) -> None:
         """Probe NVIDIA CUDA availability (informational only; primary path is OpenVINO/CPU)."""
-        try:
-            self._cuda_available = bool(torch.cuda.is_available())
-            if self._cuda_available:
-                self._cuda_name = torch.cuda.get_device_name(0)
-        except Exception:
-            self._cuda_available = False
+        _, self._cuda_available, self._cuda_name = detect_compute_device("cpu")
 
     # ------------------------------------------------------------------
     # Public properties
