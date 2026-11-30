@@ -730,6 +730,8 @@ export function App() {
       const trace: DiagnosticTrace = {
         interaction_id: interactionId,
         timestamp: new Date().toISOString(),
+        app_version: health?.version ?? "0.2.0",
+        git_commit: health?.git_commit ?? "unknown",
         input_source: source,
         audio_duration_s: audioMeta ? audioMeta.durationSec : result.duration_seconds,
         audio_format: audioMeta ? audioMeta.mimeType : source === "debug_text" ? "text/plain" : null,
@@ -855,6 +857,8 @@ export function App() {
         const errTrace: DiagnosticTrace = {
           interaction_id: `err-${Date.now()}`,
           timestamp: new Date().toISOString(),
+          app_version: health?.version ?? "0.2.0",
+          git_commit: health?.git_commit ?? "unknown",
           input_source: "microphone",
           audio_duration_s: audioMeta ? audioMeta.durationSec : null,
           audio_format: audioMeta ? audioMeta.mimeType : blob.type || null,

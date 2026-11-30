@@ -92,9 +92,14 @@ export function DeveloperPanel({
     <aside className="dev-drawer" aria-label="Developer and Debug Mode">
       <div className="dev-header">
         <h2>Developer / Debug Mode</h2>
-        <span className="badge badge-info">
-          Backend: {health ? `${health.status} (${health.models.active_device.toUpperCase()})` : "checking"}
-        </span>
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+          <span className="badge badge-info">
+            Backend: {health ? `${health.status} (${health.models.active_device.toUpperCase()})` : "checking"}
+          </span>
+          <span className="badge badge-muted">
+            v{health?.version || "0.2.0"} ({health?.git_commit ? `git:${health.git_commit}` : "git:latest"})
+          </span>
+        </div>
       </div>
 
       {/* Developer-only Text Pipeline Tester */}
@@ -163,6 +168,7 @@ export function DeveloperPanel({
           <div className="table-wrap">
             <table className="lang-table">
               <tbody>
+                <tr><th>Build / Commit</th><td>v{latestTrace.app_version ?? "0.2.0"} (<code>{latestTrace.git_commit ?? "unknown"}</code>)</td></tr>
                 <tr><th>Interaction ID</th><td><code>{latestTrace.interaction_id}</code> ({latestTrace.input_source})</td></tr>
                 <tr><th>Session ID</th><td><code>{latestTrace.session_id}</code></td></tr>
                 <tr><th>Audio Duration / Format / Size</th><td>{latestTrace.audio_duration_s ?? "N/A"}s | {latestTrace.audio_format ?? "N/A"} | {latestTrace.audio_size_bytes ?? "N/A"} bytes</td></tr>
@@ -176,7 +182,17 @@ export function DeveloperPanel({
                 <tr><th>Observation Availability</th><td>{latestTrace.observation_availability}</td></tr>
                 <tr><th>API Response Status</th><td>{latestTrace.api_status}</td></tr>
                 <tr><th>Generated Response Text</th><td>{latestTrace.generated_response || "(none)"}</td></tr>
-                <tr><th>TTS Language &amp; Voice</th><td><code>{latestTrace.tts_language}</code> | {latestTrace.tts_voice}</td></tr>
+                <tr>
+                  <th>TTS Language &amp; Voice</th>
+                  <td>
+                    <code>{latestTrace.tts_language}</code> | {latestTrace.tts_voice}
+                    {latestTrace.tts_voice.toLowerCase().includes("fallback") && (
+                      <span className="badge badge-warn" style={{ marginLeft: "0.5rem", fontSize: "0.75rem" }}>
+                        OS Voice Missing (Fallback Active)
+                      </span>
+                    )}
+                  </td>
+                </tr>
                 <tr><th>Error Details</th><td className={latestTrace.error_details ? "text-warn" : ""}>{latestTrace.error_details || "None"}</td></tr>
                 <tr><th>Stage Timings (ms)</th><td><code>{JSON.stringify(latestTrace.stage_timings_ms)}</code></td></tr>
                 <tr><th>Total Response Latency</th><td><strong>{latestTrace.total_latency_ms} ms</strong></td></tr>

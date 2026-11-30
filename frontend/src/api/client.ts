@@ -33,9 +33,28 @@ async function handleJsonResponse<T>(resp: Response): Promise<T> {
   if (!resp.ok) {
     let detail = `Request failed (${resp.status})`;
     try {
-      const errData = (await resp.json()) as { detail?: string };
-      if (errData?.detail) {
-        detail = errData.detail;
+      const errData = (await resp.json()) as { detail?: unknown };
+      if (errData?.detail !== undefined && errData?.detail !== null) {
+        if (typeof errData.detail === "string") {
+          detail = errData.detail;
+        } else if (Array.isArray(errData.detail)) {
+          detail = errData.detail
+            .map((item) => {
+              if (typeof item === "string") return item;
+              if (item && typeof item === "object" && "msg" in item) {
+                const msg = String((item as { msg: unknown }).msg);
+                const locArr = (item as { loc?: unknown[] }).loc;
+                const loc = Array.isArray(locArr) ? locArr.slice(1).join(".") : "";
+                return loc ? `${loc}: ${msg}` : msg;
+              }
+              return JSON.stringify(item);
+            })
+            .join("; ");
+        } else if (typeof errData.detail === "object") {
+          detail = JSON.stringify(errData.detail);
+        } else {
+          detail = String(errData.detail);
+        }
       }
     } catch {
       // Ignore non-JSON error body

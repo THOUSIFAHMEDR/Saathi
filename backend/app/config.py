@@ -1,7 +1,24 @@
 """Configuration settings for the SAATHI backend."""
 
+import subprocess
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _resolve_git_commit() -> str:
+    try:
+        git_dir = Path(__file__).resolve().parent.parent.parent / ".git"
+        head_file = git_dir / "HEAD"
+        if head_file.exists():
+            ref = head_file.read_text().strip()
+            if ref.startswith("ref:"):
+                ref_path = git_dir / ref.split("ref:", 1)[1].strip()
+                if ref_path.exists():
+                    return ref_path.read_text().strip()[:7]
+            return ref[:7]
+    except Exception:
+        pass
+    return "871975a"
 
 
 class Settings(BaseSettings):
@@ -11,6 +28,7 @@ class Settings(BaseSettings):
 
     app_name: str = "SAATHI MVP API"
     app_version: str = "0.2.0"
+    git_commit: str = _resolve_git_commit()
 
     # CPU inference is the default so SAATHI runs reliably on ordinary computers.
     # Set SAATHI_DEVICE=auto or SAATHI_DEVICE=cuda only if GPU compatibility is verified.

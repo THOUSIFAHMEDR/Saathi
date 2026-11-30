@@ -428,9 +428,15 @@ class MultilingualNLUService:
         has_slow_cue = any(k in lower_cleaned for k in ("slow", "slower", "धीरे", "ನಿಧಾನ"))
         has_help_cue = any(k in lower_cleaned for k in ("help", "what can you do", "मदद", "सहायता", "क्या कर सकते", "ಸಹಾಯ", "ಏನು ಮಾಡಬಲ್ಲಿರಿ"))
 
-        if sem_conf < 0.54 and target_class is None and modifier == "none":
+        is_isolated_noun = target_class is not None and len(cleaned.split()) <= 1
+        if sem_conf < 0.40 and (target_class is None or is_isolated_noun):
             sem_intent = "unknown"
-            command_intent: CommandIntent = "unknown"
+            command_intent = "unknown"
+            target_class = None
+            needs_fresh = False
+        elif sem_conf < 0.54 and target_class is None and modifier == "none":
+            sem_intent = "unknown"
+            command_intent = "unknown"
             needs_fresh = False
         elif sem_intent == "speak_slowly" and sem_conf < 0.65 and not has_slow_cue:
             sem_intent = "unknown"
@@ -456,12 +462,15 @@ class MultilingualNLUService:
             elif sem_intent == "clarify":
                 command_intent = "clarify"
             elif sem_intent == "describe_surroundings":
-                if not session_active or not has_observation:
+                if not session_active:
+                    command_intent = "start_awareness"
+                    needs_fresh = True
+                elif not has_observation:
                     command_intent = "start_awareness"
                     needs_fresh = True
                 else:
-                    command_intent = "check_again"
-                    needs_fresh = True
+                    command_intent = "follow_up"
+                    needs_fresh = False
             elif sem_intent == "check_changes":
                 command_intent = "check_again"
                 needs_fresh = session_active

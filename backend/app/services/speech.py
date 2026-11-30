@@ -307,13 +307,14 @@ class SpeechService:
             if use_vad
             else np.pad(normalized_audio, (1600, 1600), mode="constant")
         )
-        is_short = duration <= 4.0
+        is_short = duration <= 4.5
         # For short clips, greedy decode (beam=1, temp=0.0) is 2-3x faster and eliminates
         # hallucination cascades on background noise / silence
         beam_width = 1 if is_short else max(1, settings.whisper_beam_size)
         temps = [0.0] if is_short else [0.0, 0.2]
-        max_tokens = max(45, min(140, int(duration * 25)))
-        max_allowed_chars = max(110, int(duration * 38))
+        # Strict token caps prevent runaway Whisper decoder hallucination loops (e.g. 15s loops on 3s clips)
+        max_tokens = max(25, min(75, int(duration * 12)))
+        max_allowed_chars = max(60, min(180, int(duration * 25)))
 
         t_stt0 = time.perf_counter()
         model = self.load_model()
@@ -335,7 +336,7 @@ class SpeechService:
                 ),
                 beam_size=beam_width,
                 temperature=temps,
-                repetition_penalty=1.2,
+                repetition_penalty=1.25,
                 no_repeat_ngram_size=3,
                 max_new_tokens=max_tokens,
                 no_speech_threshold=0.65,
@@ -370,7 +371,7 @@ class SpeechService:
                     vad_filter=False,
                     beam_size=beam_width,
                     temperature=temps,
-                    repetition_penalty=1.2,
+                    repetition_penalty=1.25,
                     no_repeat_ngram_size=3,
                     max_new_tokens=max_tokens,
                     condition_on_previous_text=False,
@@ -396,22 +397,21 @@ class SpeechService:
             lang_prob = round(float(getattr(info, "language_probability", 0.0) or 0.0), 4)
 
             # Targeted multi-pass for Indian languages (Kannada & Hindi):
-            # Whisper base often misclassifies short Indian-accented speech as English with low confidence (~0.50).
+            # Only trigger retry when user's active session is kn/hi or there is genuine Indic probability (>= 0.15).
+            # Avoid triggering spurious 2nd passes on normal English speech with random low noise probabilities.
             all_probs = dict(getattr(info, "all_language_probs", []) or [])
             kn_prob = all_probs.get("kn", 0.0)
             hi_prob = all_probs.get("hi", 0.0)
 
             test_indian_lang: str | None = None
-            if current_active_language in ("kn", "hi") and (raw_lang == "en" and lang_prob < 0.75):
+            if current_active_language in ("kn", "hi") and (raw_lang == "en" and lang_prob < 0.65):
                 test_indian_lang = current_active_language
-            elif preferred_language in ("kn", "hi") and (raw_lang == "en" and lang_prob < 0.75):
+            elif preferred_language in ("kn", "hi") and (raw_lang == "en" and lang_prob < 0.65):
                 test_indian_lang = preferred_language
-            elif kn_prob >= 0.05 and kn_prob >= hi_prob:
+            elif kn_prob >= 0.15 and kn_prob >= hi_prob:
                 test_indian_lang = "kn"
-            elif hi_prob >= 0.05:
+            elif hi_prob >= 0.15:
                 test_indian_lang = "hi"
-            elif raw_lang == "en" and lang_prob < 0.60 and (kn_prob > 0.02 or hi_prob > 0.02):
-                test_indian_lang = "kn" if kn_prob >= hi_prob else "hi"
 
             if test_indian_lang and test_indian_lang != raw_lang:
                 logger.info(
@@ -429,7 +429,7 @@ class SpeechService:
                     vad_filter=False,
                     beam_size=1,
                     temperature=0.0,
-                    repetition_penalty=1.2,
+                    repetition_penalty=1.25,
                     no_repeat_ngram_size=3,
                     max_new_tokens=max_tokens,
                     condition_on_previous_text=False,
@@ -468,7 +468,8 @@ class SpeechService:
             stt_ms,
         )
 
-        if not transcript:
+        clean_tokens = [w for w in re.findall(r"\w+", transcript) if len(w) > 0]
+        if not transcript or not clean_tokens:
             raise SpeechAudioError(
                 "No clear speech detected in the recording. Please try speaking closer to the microphone."
             )

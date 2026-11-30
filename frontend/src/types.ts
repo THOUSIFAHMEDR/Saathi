@@ -184,6 +184,7 @@ export interface HealthResponse {
   status: "ok" | "degraded";
   app_name: string;
   version: string;
+  git_commit?: string;
   models: ModelRuntimeInfo;
   privacy_mode: string;
 }
@@ -201,6 +202,8 @@ export interface CapabilitiesResponse {
 export interface DiagnosticTrace {
   interaction_id: string;
   timestamp: string;
+  app_version?: string;
+  git_commit?: string;
   input_source: "microphone" | "debug_text";
   audio_duration_s: number | null;
   audio_format: string | null;

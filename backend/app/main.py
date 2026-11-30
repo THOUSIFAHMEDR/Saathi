@@ -100,6 +100,7 @@ async def get_health() -> HealthResponse:
         status=status,
         app_name=settings.app_name,
         version=settings.app_version,
+        git_commit=settings.git_commit,
         models=models,
     )
 
