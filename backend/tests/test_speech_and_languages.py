@@ -117,3 +117,23 @@ def test_registry_honest_capability_flags():
     assert LANGUAGE_REGISTRY["sat"].speech_recognition.tier == "unsupported"
     assert LANGUAGE_REGISTRY["ta"].speech_recognition.tier == "experimental"
     assert LANGUAGE_REGISTRY["kn"].demonstrable is True
+
+
+def test_deduplicate_repetitive_hallucination_loops():
+    from app.services.speech import deduplicate_repetitive_phrases
+
+    # Punctuation / comma repeat loops
+    loop1 = ", stop awareness, stop awareness, stop awareness, stop awareness, stop awareness"
+    assert deduplicate_repetitive_phrases(loop1) == "stop awareness"
+
+    # Multi-item repeating sequence
+    loop2 = "table, table, person, phone, phone, phone, phone, phone"
+    assert deduplicate_repetitive_phrases(loop2) == "table, person, phone"
+
+    # Single token repeats
+    loop3 = "phone phone phone phone phone"
+    assert deduplicate_repetitive_phrases(loop3) == "phone"
+
+    # Normal speech without repeats remains intact
+    normal = "can you see a chair near the table"
+    assert deduplicate_repetitive_phrases(normal) == "can you see a chair near the table"

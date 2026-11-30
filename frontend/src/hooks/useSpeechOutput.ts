@@ -18,6 +18,7 @@ export function splitIntoSpokenSentences(text: string): string[] {
 export interface VoiceMatchResult {
   voice: SpeechSynthesisVoice | null;
   available: boolean;
+  isFallback?: boolean;
   browserSupported: boolean;
   voicesLoaded: boolean;
   reason: string;
@@ -41,6 +42,48 @@ export function findCompatibleVoice(
   return null;
 }
 
+export function findCompatibleVoiceWithFallback(
+  voices: SpeechSynthesisVoice[],
+  languageCode: string,
+): { voice: SpeechSynthesisVoice | null; isFallback: boolean; fallbackReason?: string } {
+  const direct = findCompatibleVoice(voices, languageCode);
+  if (direct) {
+    return { voice: direct, isFallback: false };
+  }
+
+  // Cascade fallback: blind users must never experience total silence when an Indian language
+  // voice is missing from Windows/device. Fall back gracefully to regional/English voices.
+  const fallbackOrder = languageCode.startsWith("kn")
+    ? ["hi-in", "hi", "en-in", "en-us", "en-gb", "en"]
+    : languageCode.startsWith("hi")
+    ? ["en-in", "en-us", "en-gb", "en"]
+    : ["en-in", "en-us", "en-gb", "en"];
+
+  for (const tag of fallbackOrder) {
+    const candidate = voices.find(
+      (v) => v.lang.toLowerCase() === tag || v.lang.toLowerCase().startsWith(tag),
+    );
+    if (candidate) {
+      return {
+        voice: candidate,
+        isFallback: true,
+        fallbackReason: `Using ${candidate.name} (${candidate.lang}) as fallback for ${languageCode}`,
+      };
+    }
+  }
+
+  if (voices.length > 0) {
+    const defaultVoice = voices.find((v) => v.default) || voices[0];
+    return {
+      voice: defaultVoice,
+      isFallback: true,
+      fallbackReason: `Using default voice ${defaultVoice.name} (${defaultVoice.lang}) as fallback`,
+    };
+  }
+
+  return { voice: null, isFallback: false };
+}
+
 export function useSpeechOutput(activeLanguage: string, speechRate = 0.96) {
   const browserSupported =
     typeof window !== "undefined" &&
@@ -56,7 +99,6 @@ export function useSpeechOutput(activeLanguage: string, speechRate = 0.96) {
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [lastSpokenText, setLastSpokenText] = useState("");
   const activeResolveRef = useRef<(() => void) | null>(null);
-  const fallbackNoticeShownRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!browserSupported) return;
@@ -78,9 +120,9 @@ export function useSpeechOutput(activeLanguage: string, speechRate = 0.96) {
     };
   }, [browserSupported]);
 
-  const matchedVoice = browserSupported
-    ? findCompatibleVoice(voices, activeLanguage)
-    : null;
+  const { voice: matchedVoice, isFallback: activeIsFallback } = browserSupported
+    ? findCompatibleVoiceWithFallback(voices, activeLanguage)
+    : { voice: null, isFallback: false };
 
   const langMeta = UI_STRINGS[toSupportedLanguage(activeLanguage)];
 
@@ -96,10 +138,13 @@ export function useSpeechOutput(activeLanguage: string, speechRate = 0.96) {
   } else if (matchedVoice) {
     voiceStatus = {
       voice: matchedVoice,
-      available: true,
+      available: !activeIsFallback,
+      isFallback: activeIsFallback,
       browserSupported: true,
       voicesLoaded,
-      reason: `Using device voice: ${matchedVoice.name} (${matchedVoice.lang}).`,
+      reason: activeIsFallback
+        ? `No compatible ${langMeta.languageName} voice is installed on this device/browser. Speaking using fallback voice: ${matchedVoice.name} (${matchedVoice.lang}).`
+        : `Using device voice: ${matchedVoice.name} (${matchedVoice.lang}).`,
     };
   } else if (!voicesLoaded && voices.length === 0) {
     voiceStatus = {
@@ -115,7 +160,7 @@ export function useSpeechOutput(activeLanguage: string, speechRate = 0.96) {
       available: false,
       browserSupported: true,
       voicesLoaded: true,
-      reason: `No compatible ${langMeta.languageName} voice is installed on this device/browser.`,
+      reason: `No speech synthesis voices are available on this device.`,
     };
   }
 
@@ -146,37 +191,10 @@ export function useSpeechOutput(activeLanguage: string, speechRate = 0.96) {
       }
 
       const currentVoices = synth.getVoices().length > 0 ? synth.getVoices() : voices;
-      const voice = findCompatibleVoice(currentVoices, targetLang);
+      const { voice } = findCompatibleVoiceWithFallback(currentVoices, targetLang);
 
       if (!voice) {
         setIsSpeaking(false);
-        // Honest fallback: if target voice is unavailable, inform the user once via English voice if installed
-        const fallbackVoice = targetLang !== "en" ? findCompatibleVoice(currentVoices, "en") : null;
-        if (fallbackVoice && !fallbackNoticeShownRef.current.has(targetLang)) {
-          fallbackNoticeShownRef.current.add(targetLang);
-          const langLabel = UI_STRINGS[targetLang].languageName;
-          return new Promise<boolean>((resolve) => {
-            const notice = new SpeechSynthesisUtterance(
-              `No compatible ${langLabel} voice is installed on this device. Showing response on screen.`,
-            );
-            notice.voice = fallbackVoice;
-            notice.lang = fallbackVoice.lang;
-            notice.rate = rateOverride ?? speechRate;
-            activeResolveRef.current = () => resolve(false);
-            notice.onstart = () => setIsSpeaking(true);
-            notice.onend = () => {
-              setIsSpeaking(false);
-              activeResolveRef.current = null;
-              resolve(false);
-            };
-            notice.onerror = () => {
-              setIsSpeaking(false);
-              activeResolveRef.current = null;
-              resolve(false);
-            };
-            synth.speak(notice);
-          });
-        }
         return Promise.resolve(false);
       }
 
@@ -264,10 +282,16 @@ export function useSpeechOutput(activeLanguage: string, speechRate = 0.96) {
         browserSupported && window.speechSynthesis.getVoices().length > 0
           ? window.speechSynthesis.getVoices()
           : voices;
-      const v = browserSupported ? findCompatibleVoice(currentVoices, langCode) : null;
+      const { voice: v, isFallback } = browserSupported
+        ? findCompatibleVoiceWithFallback(currentVoices, langCode)
+        : { voice: null, isFallback: false };
       return {
         available: Boolean(v),
-        voiceName: v ? v.name : "None installed",
+        voiceName: v
+          ? isFallback
+            ? `${v.name} (${v.lang} fallback)`
+            : v.name
+          : "None installed",
         voiceLang: v ? v.lang : toSupportedLanguage(langCode),
       };
     },

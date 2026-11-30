@@ -252,7 +252,17 @@ class VisionService:
                     try:
                         logger.info("VisionService: loading OpenVINO model from %s on device=%s", ov_dir, ov_device)
                         m = YOLO(str(ov_dir))
-                        warmup = np.zeros((64, 64, 3), dtype=np.uint8)
+                        # Realistic camera resolution warmup (480x640) at target imgsz ensures OpenVINO graph
+                        # and GPU buffer allocation are fully compiled at startup instead of first user capture.
+                        warmup = np.zeros((480, 640, 3), dtype=np.uint8)
+                        m.predict(
+                            source=warmup,
+                            imgsz=settings.yolo_imgsz,
+                            conf=settings.detection_raw_conf,
+                            device=ov_device,
+                            verbose=False,
+                        )
+                        # Second pass to verify hot inference path
                         m.predict(
                             source=warmup,
                             imgsz=settings.yolo_imgsz,
@@ -273,7 +283,7 @@ class VisionService:
                 try:
                     logger.info("VisionService: loading PyTorch fallback %s on cpu", pt_path.name)
                     m = YOLO(str(pt_path))
-                    warmup = np.zeros((64, 64, 3), dtype=np.uint8)
+                    warmup = np.zeros((480, 640, 3), dtype=np.uint8)
                     m.predict(
                         source=warmup,
                         imgsz=settings.yolo_imgsz,

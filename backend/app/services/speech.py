@@ -9,7 +9,9 @@ from __future__ import annotations
 import io
 import logging
 import os
+import re
 import time
+from collections import Counter
 from pathlib import Path
 from threading import Lock
 
@@ -26,6 +28,7 @@ from faster_whisper import WhisperModel
 from app.languages import (
     DEMONSTRABLE_LANGUAGES,
     LANGUAGE_REGISTRY,
+    detect_script_language,
     normalize_language_code,
     resolve_utterance_language,
 )
@@ -39,6 +42,8 @@ WHISPER_SAMPLE_RATE = 16000
 _KNOWN_SILENCE_HALLUCINATIONS = {
     "thank you",
     "thank you.",
+    "thank you very much",
+    "thank you very much.",
     "thanks for watching",
     "thanks for watching.",
     "you",
@@ -46,12 +51,81 @@ _KNOWN_SILENCE_HALLUCINATIONS = {
     "bye",
     "bye.",
     "...",
+    "subtitles by",
+    "subtitles by the amara.org community",
 }
 _SAATHI_STT_HOTWORDS = (
     "Start awareness, capture second view, check again, what changed, "
     "what is around me, stop listening, stop everything, chair, table, "
-    "laptop, person, phone, bottle"
+    "laptop, person, phone, bottle, headphones"
 )
+
+
+def deduplicate_repetitive_phrases(text: str) -> str:
+    """Detect and collapse repetitive token/phrase loops (e.g. 'phone, phone, phone...').
+
+    Prevents Whisper decoder loop artifacts from polluting NLU and speech output.
+    """
+    if not text:
+        return ""
+
+    # 1. Comma / punctuation-separated repetition collapse
+    parts = [p.strip() for p in re.split(r"[,;।\n]+", text) if p.strip()]
+    if len(parts) >= 3:
+        counts = Counter(p.lower() for p in parts)
+        most_common_phrase, most_common_count = counts.most_common(1)[0]
+        if most_common_count >= 3 and (most_common_count / len(parts)) > 0.4:
+            seen: set[str] = set()
+            deduped: list[str] = []
+            for p in parts:
+                p_clean = p.lower()
+                if p_clean not in seen:
+                    seen.add(p_clean)
+                    deduped.append(p)
+            text = ", ".join(deduped)
+
+    # 2. Word-level consecutive repetition collapse
+    words = text.split()
+    if len(words) >= 4:
+        collapsed_words: list[str] = []
+        for w in words:
+            clean_w = re.sub(r"[^\w]", "", w.lower())
+            prev_clean = (
+                re.sub(r"[^\w]", "", collapsed_words[-1].lower())
+                if collapsed_words
+                else ""
+            )
+            if clean_w and clean_w == prev_clean:
+                continue
+            collapsed_words.append(w)
+
+        # 3. Two-word phrase loop collapse (e.g. 'stop awareness stop awareness stop awareness')
+        if len(collapsed_words) >= 4:
+            clean_collapsed: list[str] = []
+            i = 0
+            while i < len(collapsed_words):
+                if (
+                    i + 3 < len(collapsed_words)
+                    and collapsed_words[i].lower() == collapsed_words[i + 2].lower()
+                    and collapsed_words[i + 1].lower() == collapsed_words[i + 3].lower()
+                ):
+                    clean_collapsed.append(collapsed_words[i])
+                    clean_collapsed.append(collapsed_words[i + 1])
+                    i += 4
+                    while (
+                        i + 1 < len(collapsed_words)
+                        and collapsed_words[i].lower() == clean_collapsed[-2].lower()
+                        and collapsed_words[i + 1].lower() == clean_collapsed[-1].lower()
+                    ):
+                        i += 2
+                else:
+                    clean_collapsed.append(collapsed_words[i])
+                    i += 1
+            collapsed_words = clean_collapsed
+
+        text = " ".join(collapsed_words)
+
+    return text.strip(" ,.")
 
 
 class SpeechAudioError(ValueError):
@@ -233,7 +307,13 @@ class SpeechService:
             if use_vad
             else np.pad(normalized_audio, (1600, 1600), mode="constant")
         )
-        beam_width = max(2, settings.whisper_beam_size)
+        is_short = duration <= 4.0
+        # For short clips, greedy decode (beam=1, temp=0.0) is 2-3x faster and eliminates
+        # hallucination cascades on background noise / silence
+        beam_width = 1 if is_short else max(1, settings.whisper_beam_size)
+        temps = [0.0] if is_short else [0.0, 0.2]
+        max_tokens = max(45, min(140, int(duration * 25)))
+        max_allowed_chars = max(110, int(duration * 38))
 
         t_stt0 = time.perf_counter()
         model = self.load_model()
@@ -254,21 +334,30 @@ class SpeechService:
                     else None
                 ),
                 beam_size=beam_width,
-                temperature=[0.0, 0.2],
-                no_speech_threshold=0.68,
+                temperature=temps,
+                repetition_penalty=1.2,
+                no_repeat_ngram_size=3,
+                max_new_tokens=max_tokens,
+                no_speech_threshold=0.65,
                 log_prob_threshold=-1.2,
                 condition_on_previous_text=False,
-                hallucination_silence_threshold=0.6,
+                hallucination_silence_threshold=0.5,
                 hotwords=_SAATHI_STT_HOTWORDS,
             )
-            raw_segments = [
-                seg
-                for seg in segments_iter
-                if seg.text.strip()
-                and float(getattr(seg, "no_speech_prob", 0.0)) < 0.78
-                and "www." not in seg.text.lower()
-            ]
+            raw_segments = []
+            total_chars = 0
+            for seg in segments_iter:
+                t = seg.text.strip()
+                if not t or float(getattr(seg, "no_speech_prob", 0.0)) >= 0.78 or "www." in t.lower():
+                    continue
+                raw_segments.append(seg)
+                total_chars += len(t)
+                if total_chars >= max_allowed_chars:
+                    logger.info("Early stopping STT iterator at %d chars (duration=%.1fs)", total_chars, duration)
+                    break
+
             candidate = " ".join(seg.text.strip() for seg in raw_segments).strip()
+            candidate = deduplicate_repetitive_phrases(candidate)
             transcript = "" if candidate.lower() in _KNOWN_SILENCE_HALLUCINATIONS else candidate
             used_fallback = False
 
@@ -280,22 +369,92 @@ class SpeechService:
                     task="transcribe",
                     vad_filter=False,
                     beam_size=beam_width,
-                    temperature=[0.0, 0.2],
+                    temperature=temps,
+                    repetition_penalty=1.2,
+                    no_repeat_ngram_size=3,
+                    max_new_tokens=max_tokens,
                     condition_on_previous_text=False,
-                    no_speech_threshold=0.75,
+                    no_speech_threshold=0.72,
                     log_prob_threshold=-1.2,
                     hotwords=_SAATHI_STT_HOTWORDS,
                 )
-                fb_segments = [
-                    seg
-                    for seg in fb_iter
-                    if seg.text.strip()
-                    and float(getattr(seg, "no_speech_prob", 0.0)) < 0.78
-                    and "www." not in seg.text.lower()
-                ]
-                fb_candidate = " ".join(seg.text.strip() for seg in fb_segments).strip()
+                fb_segments = []
+                fb_chars = 0
+                for seg in fb_iter:
+                    t = seg.text.strip()
+                    if not t or float(getattr(seg, "no_speech_prob", 0.0)) >= 0.78 or "www." in t.lower():
+                        continue
+                    fb_segments.append(seg)
+                    fb_chars += len(t)
+                    if fb_chars >= max_allowed_chars:
+                        break
+                fb_candidate = deduplicate_repetitive_phrases(" ".join(seg.text.strip() for seg in fb_segments).strip())
                 if fb_candidate.lower() not in _KNOWN_SILENCE_HALLUCINATIONS:
                     transcript = fb_candidate
+
+            raw_lang = getattr(info, "language", "en") or "en"
+            lang_prob = round(float(getattr(info, "language_probability", 0.0) or 0.0), 4)
+
+            # Targeted multi-pass for Indian languages (Kannada & Hindi):
+            # Whisper base often misclassifies short Indian-accented speech as English with low confidence (~0.50).
+            all_probs = dict(getattr(info, "all_language_probs", []) or [])
+            kn_prob = all_probs.get("kn", 0.0)
+            hi_prob = all_probs.get("hi", 0.0)
+
+            test_indian_lang: str | None = None
+            if current_active_language in ("kn", "hi") and (raw_lang == "en" and lang_prob < 0.75):
+                test_indian_lang = current_active_language
+            elif preferred_language in ("kn", "hi") and (raw_lang == "en" and lang_prob < 0.75):
+                test_indian_lang = preferred_language
+            elif kn_prob >= 0.05 and kn_prob >= hi_prob:
+                test_indian_lang = "kn"
+            elif hi_prob >= 0.05:
+                test_indian_lang = "hi"
+            elif raw_lang == "en" and lang_prob < 0.60 and (kn_prob > 0.02 or hi_prob > 0.02):
+                test_indian_lang = "kn" if kn_prob >= hi_prob else "hi"
+
+            if test_indian_lang and test_indian_lang != raw_lang:
+                logger.info(
+                    "Targeted %s STT pass for speech (raw=%s, prob=%.2f, kn_prob=%.2f, hi_prob=%.2f)",
+                    test_indian_lang,
+                    raw_lang,
+                    lang_prob,
+                    kn_prob,
+                    hi_prob,
+                )
+                alt_iter, _ = model.transcribe(
+                    infer_audio,
+                    language=test_indian_lang,
+                    task="transcribe",
+                    vad_filter=False,
+                    beam_size=1,
+                    temperature=0.0,
+                    repetition_penalty=1.2,
+                    no_repeat_ngram_size=3,
+                    max_new_tokens=max_tokens,
+                    condition_on_previous_text=False,
+                    hallucination_silence_threshold=0.5,
+                    hotwords=_SAATHI_STT_HOTWORDS,
+                )
+                alt_segments = []
+                alt_chars = 0
+                for seg in alt_iter:
+                    t = seg.text.strip()
+                    if not t or float(getattr(seg, "no_speech_prob", 0.0)) >= 0.78 or "www." in t.lower():
+                        continue
+                    alt_segments.append(seg)
+                    alt_chars += len(t)
+                    if alt_chars >= max_allowed_chars:
+                        break
+                alt_cand = deduplicate_repetitive_phrases(" ".join(seg.text.strip() for seg in alt_segments).strip())
+                script = detect_script_language(alt_cand)
+                # If native script was generated or meaningful text was detected, accept target transcription
+                if alt_cand and (script == test_indian_lang or len(alt_cand) >= 3):
+                    logger.info("Targeted %s pass succeeded (script=%s): %s", test_indian_lang, script, alt_cand)
+                    transcript = alt_cand
+                    raw_lang = test_indian_lang
+                    lang_prob = max(lang_prob, 0.85)
+
         stt_ms = round((time.perf_counter() - t_stt0) * 1000, 2)
 
         logger.info(
@@ -314,8 +473,6 @@ class SpeechService:
                 "No clear speech detected in the recording. Please try speaking closer to the microphone."
             )
 
-        raw_lang = getattr(info, "language", "en") or "en"
-        lang_prob = round(float(getattr(info, "language_probability", 0.0) or 0.0), 4)
         fallback_pref = preferred_language or current_active_language
         detected_lang, resolved_lang, used_lang_fallback = resolve_utterance_language(
             transcript=transcript,

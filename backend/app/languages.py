@@ -886,10 +886,21 @@ def resolve_utterance_language(
     norm_whisper = normalize_language_code(whisper_lang)
     norm_fallback = normalize_language_code(fallback_lang)
 
-    # Script presence in mixed-language speech (e.g. "Chair ಇನ್ನೂ ಇದೆಯಾ?" or "कितने people हैं?")
-    # overrides English mis-tagging by Whisper.
+    # 1. Native Indic script presence (Kannada / Devanagari) unconditionally determines language
     if script_lang in ("hi", "kn"):
         return script_lang, script_lang, False
+
+    # 2. Confident or moderate detection of demonstrable Indian languages
+    if norm_whisper in ("hi", "kn") and whisper_prob >= 0.25:
+        return norm_whisper, norm_whisper, False
+
+    # 3. Confident English detection
+    if norm_whisper == "en" and whisper_prob >= 0.50:
+        return "en", "en", False
+
+    # 4. Low-confidence English detection with active session in Kannada/Hindi
+    if norm_whisper == "en" and whisper_prob < 0.50 and norm_fallback in ("hi", "kn"):
+        return norm_fallback, norm_fallback, True
 
     if norm_whisper in DEMONSTRABLE_LANGUAGES and whisper_prob >= 0.35:
         return norm_whisper, norm_whisper, False

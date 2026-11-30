@@ -197,13 +197,30 @@ export function App() {
     [persistLanguage, rememberLanguage],
   );
 
+  // Helper to ensure any response, object, or error is strictly coerced to a human-speakable string
+  const coerceSpeakableText = (val: unknown): string => {
+    if (typeof val === "string") return val;
+    if (!val) return "";
+    if (typeof (val as any).answer === "string") return (val as any).answer;
+    if (typeof (val as any).spoken_summary === "string") return (val as any).spoken_summary;
+    if (typeof (val as any).message === "string") return (val as any).message;
+    if (typeof (val as any).detail === "string") return (val as any).detail;
+    try {
+      const serialized = JSON.stringify(val);
+      return serialized !== "{}" ? serialized : "";
+    } catch {
+      return String(val);
+    }
+  };
+
   // Speak with strict microphone echo-gating so SAATHI never transcribes itself
   const speakSafely = useCallback(
     async (
-      text: string,
+      rawText: unknown,
       langOverride?: SupportedLanguage,
       rateOverride?: number,
     ): Promise<void> => {
+      const text = coerceSpeakableText(rawText);
       lastResponseMetaRef.current.text = text;
       setSpokenCaption(text);
       setStatusMessage(text);
