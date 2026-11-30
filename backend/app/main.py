@@ -33,6 +33,7 @@ from app.services.nlu import nlu_service
 from app.services.qa import answer_question
 from app.services.session_store import session_store
 from app.services.speech import SpeechAudioError, speech_service
+from app.services.tts import TTS_EVALUATION_MATRIX, tts_service
 from app.services.vision import vision_service
 
 
@@ -101,6 +102,8 @@ async def get_health() -> HealthResponse:
         app_name=settings.app_name,
         version=settings.app_version,
         git_commit=settings.git_commit,
+        build_id=settings.build_id,
+        server_started_at=settings.server_started_at,
         models=models,
     )
 
@@ -132,6 +135,16 @@ async def get_capabilities() -> CapabilitiesResponse:
         ],
         models=_get_model_runtime_info(),
     )
+
+
+@app.get("/api/tts/evaluation")
+async def get_tts_evaluation() -> dict:
+    """Return comprehensive evaluation matrix for Meta MMS-TTS, eSpeak-NG, Piper, and SAPI."""
+    return {
+        "engines": TTS_EVALUATION_MATRIX,
+        "local_espeak_available": tts_service.has_local_espeak,
+        "kannada_guideline": "Never pronounce Kannada Unicode through an English acoustic voice model.",
+    }
 
 
 @app.post("/api/session/start", response_model=SessionStateResponse)

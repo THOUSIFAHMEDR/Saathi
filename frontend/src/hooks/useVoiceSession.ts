@@ -7,7 +7,7 @@ const PRE_ROLL_MS = 500;
 const MIN_SPEECH_MS = 240;
 const SILENCE_HOLD_MS = 850;
 const MAX_UTTERANCE_MS = 12000;
-const POST_SPEECH_COOLDOWN_MS = 450;
+const POST_SPEECH_COOLDOWN_MS = 650;
 const MIN_ACTIVE_VOICE_FRAMES = 3;
 
 export interface UtteranceMetadata {
@@ -159,6 +159,7 @@ export function useVoiceSession({ onUtteranceReady, reducedMotion = false }: Voi
         setRmsLevel(0);
         setAudioLevels(new Array<number>(WAVEFORM_BAR_COUNT).fill(0));
       } else {
+        resetCaptureBuffers();
         cooldownUntilRef.current = Date.now() + POST_SPEECH_COOLDOWN_MS;
       }
     },

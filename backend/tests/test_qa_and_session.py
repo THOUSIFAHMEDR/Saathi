@@ -165,3 +165,34 @@ def test_sliding_baseline_promotion():
     assert state.observation_1.class_counts == {"chair": 1, "person": 2}
     assert state.observation_2 is not None
     assert state.observation_2.class_counts == {"chair": 1, "person": 1}
+
+
+def test_spatial_left_right_query():
+    _seed_observations()
+    state = session_store.get_or_create("default")
+    # Set explicit spatial coordinate for chair on the left
+    if state.observation_2 and state.observation_2.detections:
+        state.observation_2.detections[0].center_normalized = (0.08, 0.1)
+
+    r_left = client.post("/api/ask", json={"question": "What is on my left?", "session_id": "default"})
+    assert r_left.status_code == 200
+    d_left = r_left.json()
+    assert "chair" in d_left["answer"].lower()
+    assert "left" in d_left["answer"].lower()
+    assert d_left["observation_age_seconds"] is not None
+
+    r_right = client.post("/api/ask", json={"question": "What is on the right?", "session_id": "default"})
+    assert r_right.status_code == 200
+    assert "right" in r_right.json()["answer"].lower()
+
+
+def test_anything_else_query():
+    _seed_observations()
+    # First query about chair
+    client.post("/api/ask", json={"question": "Can you see a chair?", "session_id": "default"})
+    # Follow-up asking about what else is there
+    r_else = client.post("/api/ask", json={"question": "Anything else?", "session_id": "default"})
+    assert r_else.status_code == 200
+    d_else = r_else.json()
+    assert "person" in d_else["answer"].lower() or "people" in d_else["answer"].lower()
+    assert d_else["answered_from_data"] is True

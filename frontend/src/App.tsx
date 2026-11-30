@@ -219,6 +219,7 @@ export function App() {
       rawText: unknown,
       langOverride?: SupportedLanguage,
       rateOverride?: number,
+      fallbackEnglishText?: string,
     ): Promise<void> => {
       const text = coerceSpeakableText(rawText);
       lastResponseMetaRef.current.text = text;
@@ -226,7 +227,12 @@ export function App() {
       setStatusMessage(text);
       voiceSession.setGated(true);
       try {
-        await speech.speakAsync(text, langOverride ?? activeLangRef.current, rateOverride);
+        await speech.speakAsync(
+          text,
+          langOverride ?? activeLangRef.current,
+          rateOverride,
+          fallbackEnglishText,
+        );
       } finally {
         if (isListeningRef.current) {
           voiceSession.setGated(false);
@@ -520,8 +526,16 @@ export function App() {
     }
   }, [camera, speech, vibrationEnabled, voiceSession]);
 
+  const isObservationFresh = useCallback((obs: ObservationResult | null, maxAgeSec = 20): boolean => {
+    if (!obs || !obs.captured_at) return false;
+    const capturedMs = new Date(obs.captured_at).getTime();
+    if (Number.isNaN(capturedMs)) return false;
+    const ageSec = (Date.now() - capturedMs) / 1000;
+    return ageSec <= maxAgeSec;
+  }, []);
+
   const refreshObservationSilently = useCallback(
-    async (targetLang: SupportedLanguage) => {
+    async (targetLang: SupportedLanguage, triggerComparison = false) => {
       if (sessionStatusRef.current !== "active") return;
       const frameBlob = await camera.captureFrameBlob();
       if (!obs1Ref.current) {
@@ -550,8 +564,11 @@ export function App() {
       }
       setObs2(freshObs);
       obs2Ref.current = freshObs;
-      const comp = await saathiApi.compareViews(targetLang, SESSION_ID);
-      setComparison(comp);
+
+      if (triggerComparison) {
+        const comp = await saathiApi.compareViews(targetLang, SESSION_ID);
+        setComparison(comp);
+      }
     },
     [camera],
   );
@@ -568,12 +585,16 @@ export function App() {
       setUrgentAlert(null);
       setBusyAction("Answering...");
       try {
-        if (needsFreshObservation && sessionStatusRef.current === "active") {
-          await refreshObservationSilently(targetLang);
+        const latestObs = obs2Ref.current || obs1Ref.current;
+        const isFresh = isObservationFresh(latestObs, 20);
+        // Refresh frame if explicitly requested, observation is absent, or observation is stale (>20s)
+        const shouldRefresh = (needsFreshObservation || !isFresh) && sessionStatusRef.current === "active";
+        if (shouldRefresh) {
+          await refreshObservationSilently(targetLang, false);
         }
         const answer = await saathiApi.askQuestion(trimmed, targetLang, SESSION_ID);
         setAskResponse(answer);
-        await speakSafely(answer.answer, targetLang);
+        await speakSafely(answer.answer, targetLang, undefined, answer.answer_en || undefined);
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Could not answer question.";
         setUrgentAlert(msg);
@@ -582,7 +603,7 @@ export function App() {
         setBusyAction(null);
       }
     },
-    [refreshObservationSilently, speakSafely],
+    [isObservationFresh, refreshObservationSilently, speakSafely],
   );
 
   // Manual observation trigger for Developer / Debug Mode
@@ -732,6 +753,7 @@ export function App() {
         timestamp: new Date().toISOString(),
         app_version: health?.version ?? "0.2.0",
         git_commit: health?.git_commit ?? "unknown",
+        build_id: health?.build_id ?? (health?.git_commit ? `v${health?.version ?? "0.2.0"}-${health.git_commit}` : "unknown"),
         input_source: source,
         audio_duration_s: audioMeta ? audioMeta.durationSec : result.duration_seconds,
         audio_format: audioMeta ? audioMeta.mimeType : source === "debug_text" ? "text/plain" : null,
@@ -859,6 +881,7 @@ export function App() {
           timestamp: new Date().toISOString(),
           app_version: health?.version ?? "0.2.0",
           git_commit: health?.git_commit ?? "unknown",
+          build_id: health?.build_id ?? (health?.git_commit ? `v${health?.version ?? "0.2.0"}-${health.git_commit}` : "unknown"),
           input_source: "microphone",
           audio_duration_s: audioMeta ? audioMeta.durationSec : null,
           audio_format: audioMeta ? audioMeta.mimeType : blob.type || null,

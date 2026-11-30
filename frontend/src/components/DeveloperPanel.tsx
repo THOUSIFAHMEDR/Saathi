@@ -96,8 +96,8 @@ export function DeveloperPanel({
           <span className="badge badge-info">
             Backend: {health ? `${health.status} (${health.models.active_device.toUpperCase()})` : "checking"}
           </span>
-          <span className="badge badge-muted">
-            v{health?.version || "0.2.0"} ({health?.git_commit ? `git:${health.git_commit}` : "git:latest"})
+          <span className="badge badge-muted" title={health?.server_started_at ? `Started: ${health.server_started_at}` : undefined}>
+            {health?.build_id || `v${health?.version || "0.2.0"}-${health?.git_commit || "latest"}`}
           </span>
         </div>
       </div>
@@ -168,7 +168,7 @@ export function DeveloperPanel({
           <div className="table-wrap">
             <table className="lang-table">
               <tbody>
-                <tr><th>Build / Commit</th><td>v{latestTrace.app_version ?? "0.2.0"} (<code>{latestTrace.git_commit ?? "unknown"}</code>)</td></tr>
+                <tr><th>Build / Commit</th><td><code>{latestTrace.build_id ?? `v${latestTrace.app_version ?? "0.2.0"}-${latestTrace.git_commit ?? "unknown"}`}</code></td></tr>
                 <tr><th>Interaction ID</th><td><code>{latestTrace.interaction_id}</code> ({latestTrace.input_source})</td></tr>
                 <tr><th>Session ID</th><td><code>{latestTrace.session_id}</code></td></tr>
                 <tr><th>Audio Duration / Format / Size</th><td>{latestTrace.audio_duration_s ?? "N/A"}s | {latestTrace.audio_format ?? "N/A"} | {latestTrace.audio_size_bytes ?? "N/A"} bytes</td></tr>

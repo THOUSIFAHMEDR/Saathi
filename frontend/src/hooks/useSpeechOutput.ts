@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { SupportedLanguage } from "../types";
 import { UI_STRINGS, toSupportedLanguage } from "../i18n/uiStrings";
 
 const LANG_TAG_PRIORITY: Record<string, string[]> = {
@@ -82,6 +83,41 @@ export function findCompatibleVoiceWithFallback(
   }
 
   return { voice: null, isFallback: false };
+}
+
+export function resolveSpokenTextForVoice(
+  text: string,
+  targetLang: SupportedLanguage,
+  voice: SpeechSynthesisVoice,
+  fallbackEnglishText?: string,
+): string {
+  const vLang = voice.lang.toLowerCase();
+  const isIndicVoice = vLang.startsWith("kn") || vLang.startsWith("hi");
+  const isEnglishVoice = vLang.startsWith("en");
+  const hasIndicChars = /[\u0900-\u097F\u0C80-\u0CFF]/.test(text);
+
+  // If the voice natively supports Indic or the text contains no Indic script, speak directly
+  if (isIndicVoice || !hasIndicChars || !isEnglishVoice) {
+    return text;
+  }
+
+  // An English voice is being asked to speak Indic script.
+  // Never pronounce Kannada/Hindi Unicode characters through an English acoustic model.
+  if (fallbackEnglishText && fallbackEnglishText.trim()) {
+    return fallbackEnglishText.trim();
+  }
+
+  // Check known UI strings for localized template counterpart
+  const normLang = toSupportedLanguage(targetLang);
+  const targetStrings = (UI_STRINGS[normLang] ?? UI_STRINGS.en) as unknown as Record<string, unknown>;
+  const enStrings = UI_STRINGS.en as unknown as Record<string, unknown>;
+  for (const [key, val] of Object.entries(targetStrings)) {
+    if (typeof val === "string" && val.trim() === text.trim() && typeof enStrings[key] === "string") {
+      return enStrings[key] as string;
+    }
+  }
+
+  return text;
 }
 
 export function useSpeechOutput(activeLanguage: string, speechRate = 0.96) {
@@ -175,7 +211,12 @@ export function useSpeechOutput(activeLanguage: string, speechRate = 0.96) {
   }, [browserSupported]);
 
   const speakAsync = useCallback(
-    (text: string, overrideLang?: string, rateOverride?: number): Promise<boolean> => {
+    (
+      text: string,
+      overrideLang?: string,
+      rateOverride?: number,
+      fallbackEnglishText?: string,
+    ): Promise<boolean> => {
       const targetLang = toSupportedLanguage(overrideLang ?? activeLanguage);
       setLastSpokenText(text);
 
@@ -198,8 +239,15 @@ export function useSpeechOutput(activeLanguage: string, speechRate = 0.96) {
         return Promise.resolve(false);
       }
 
+      const resolvedSpokenText = resolveSpokenTextForVoice(
+        text,
+        targetLang,
+        voice,
+        fallbackEnglishText,
+      );
+
       return new Promise<boolean>((resolve) => {
-        const sentences = splitIntoSpokenSentences(text);
+        const sentences = splitIntoSpokenSentences(resolvedSpokenText);
         let settled = false;
 
         const finish = (ok: boolean) => {
@@ -247,14 +295,14 @@ export function useSpeechOutput(activeLanguage: string, speechRate = 0.96) {
   );
 
   const speak = useCallback(
-    (text: string, overrideLang?: string): boolean => {
+    (text: string, overrideLang?: string, fallbackEnglishText?: string): boolean => {
       const targetLang = toSupportedLanguage(overrideLang ?? activeLanguage);
       const currentVoices =
         browserSupported && window.speechSynthesis.getVoices().length > 0
           ? window.speechSynthesis.getVoices()
           : voices;
       const available = browserSupported && Boolean(findCompatibleVoice(currentVoices, targetLang));
-      void speakAsync(text, overrideLang);
+      void speakAsync(text, overrideLang, undefined, fallbackEnglishText);
       return available;
     },
     [activeLanguage, browserSupported, speakAsync, voices],

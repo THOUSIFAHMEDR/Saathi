@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 import time
+from collections import Counter
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
@@ -254,6 +256,13 @@ def reason_about_question(
     latest_ref = "obs2" if session.observation_2 is not None else "obs1"
     assert latest_obs is not None
 
+    now_utc = datetime.now(timezone.utc)
+    cap_time = latest_obs.captured_at
+    if cap_time.tzinfo is None:
+        cap_time = cap_time.replace(tzinfo=timezone.utc)
+    obs_age_seconds = max(0.0, (now_utc - cap_time).total_seconds())
+    is_stale = obs_age_seconds > 20.0
+
     # 4. Previous observation ("What was there earlier?")
     if parsed.semantic_intent == "previous_observation" or parsed.modifier == "previous_observation":
         prev = session.observation_1
@@ -264,6 +273,7 @@ def reason_about_question(
                 "hi": "पहले मुझे कोई पहचानी गई वस्तु स्पष्ट रूप से नहीं दिखी थी।",
                 "kn": "ಮೊದಲು ಯಾವುದೇ ವಸ್ತುಗಳು ಸ್ಪಷ್ಟವಾಗಿ ಕಾಣಿಸಿರಲಿಲ್ಲ.",
             }[lang]
+            ans_en = "Earlier, I didn't detect any recognized objects clearly."
         else:
             summary = format_class_counts(prev.class_counts, lang)
             ans = {
@@ -271,14 +281,17 @@ def reason_about_question(
                 "hi": f"पहले मुझे {summary} दिखाई दिए थे।",
                 "kn": f"ಮೊದಲು {summary} ಕಂಡುಬಂದಿದ್ದವು.",
             }[lang]
+            ans_en = f"Earlier, I detected {format_class_counts(prev.class_counts, 'en')}."
         return AskResponse(
             session_id=session.session_id,
             question=question,
             answer=ans,
+            answer_en=ans_en,
             language=lang,
             grounded=True,
             answered_from_data=True,
             referenced_observation="obs1",
+            observation_age_seconds=round(obs_age_seconds, 1),
             timing_ms={"reasoning_ms": round((time.perf_counter() - t0) * 1000, 2)},
         )
 
@@ -288,10 +301,100 @@ def reason_about_question(
             session_id=session.session_id,
             question=question,
             answer=_build_place_summary(latest_obs, lang),
+            answer_en=_build_place_summary(latest_obs, "en"),
             language=lang,
             grounded=True,
             answered_from_data=True,
             referenced_observation=latest_ref,  # type: ignore[arg-type]
+            observation_age_seconds=round(obs_age_seconds, 1),
+            needs_fresh_observation=(session.status == "active" and is_stale),
+            timing_ms={"reasoning_ms": round((time.perf_counter() - t0) * 1000, 2)},
+        )
+
+    # 5a. Spatial left / right queries ("What is on my left?", "What is on the right?")
+    if parsed.modifier in ("spatial_left", "spatial_right"):
+        is_left = parsed.modifier == "spatial_left"
+        matching_spatial = [
+            d for d in latest_obs.detections
+            if (d.center_normalized[0] < 0.40 if is_left else d.center_normalized[0] > 0.60)
+        ]
+        counts = Counter(d.class_name for d in matching_spatial)
+        side_en = "left" if is_left else "right"
+        side_hi = "बाईं" if is_left else "दाईं"
+        side_kn = "ಎಡಭಾಗದಲ್ಲಿ" if is_left else "ಬಲಭಾಗದಲ್ಲಿ"
+        if counts:
+            summary = format_class_counts(dict(counts), lang)
+            summary_en = format_class_counts(dict(counts), "en")
+            ans = {
+                "en": f"On your {side_en}, I can see {summary}.",
+                "hi": f"आपके {side_hi} ओर {summary} दिखाई दे रहे हैं।",
+                "kn": f"ನಿಮ್ಮ {side_kn} {summary} ಕಾಣುತ್ತಿವೆ.",
+            }[lang]
+            ans_en = f"On your {side_en}, I can see {summary_en}."
+        else:
+            ans = {
+                "en": f"I don't see any recognized objects on your {side_en} in the current frame.",
+                "hi": f"वर्तमान दृश्य में आपके {side_hi} ओर कोई पहचानी गई वस्तु नहीं दिख रही है।",
+                "kn": f"ಪ್ರಸ್ತುತ ನೋಟದಲ್ಲಿ ನಿಮ್ಮ {side_kn} ಯಾವುದೇ ವಸ್ತುಗಳು ಕಾಣಿಸುತ್ತಿಲ್ಲ.",
+            }[lang]
+            ans_en = f"I don't see any recognized objects on your {side_en} in the current frame."
+        return AskResponse(
+            session_id=session.session_id,
+            question=question,
+            answer=ans,
+            answer_en=ans_en,
+            language=lang,
+            grounded=True,
+            answered_from_data=True,
+            referenced_observation=latest_ref,  # type: ignore[arg-type]
+            observation_age_seconds=round(obs_age_seconds, 1),
+            needs_fresh_observation=(session.status == "active" and is_stale),
+            timing_ms={"reasoning_ms": round((time.perf_counter() - t0) * 1000, 2)},
+        )
+
+    # 5b. "Anything else?" / "What else is there?"
+    if parsed.modifier == "anything_else":
+        excluded_class = session.last_referenced_class
+        other_counts = {
+            k: v for k, v in latest_obs.class_counts.items()
+            if k != excluded_class
+        }
+        if other_counts:
+            summary = format_class_counts(other_counts, lang)
+            summary_en = format_class_counts(other_counts, "en")
+            if excluded_class:
+                excl_label = translate_object_name(excluded_class, 1, lang)
+                ans = {
+                    "en": f"Besides the {excl_label}, I can also see {summary}.",
+                    "hi": f"{excl_label} के अलावा, मुझे {summary} भी दिखाई दे रहे हैं।",
+                    "kn": f"{excl_label} ಹೊರತುಪಡಿಸಿ, {summary} ಕೂಡ ಕಾಣಿಸುತ್ತಿವೆ.",
+                }[lang]
+                ans_en = f"Besides the {excluded_class}, I can also see {summary_en}."
+            else:
+                ans = {
+                    "en": f"I can also see {summary}.",
+                    "hi": f"मुझे {summary} भी दिखाई दे रहे हैं।",
+                    "kn": f"{summary} ಕೂಡ ಕಾಣಿಸುತ್ತಿವೆ.",
+                }[lang]
+                ans_en = f"I can also see {summary_en}."
+        else:
+            ans = {
+                "en": "That is everything I can clearly detect right now.",
+                "hi": "वर्तमान दृश्य में केवल यही वस्तुएँ स्पष्ट रूप से पहचानी गई हैं।",
+                "kn": "ಸದ್ಯಕ್ಕೆ ಸ್ಪಷ್ಟವಾಗಿ ಕಾಣಿಸುತ್ತಿರುವ ಎಲ್ಲಾ ವಸ್ತುಗಳು ಇಷ್ಟೇ.",
+            }[lang]
+            ans_en = "That is everything I can clearly detect right now."
+        return AskResponse(
+            session_id=session.session_id,
+            question=question,
+            answer=ans,
+            answer_en=ans_en,
+            language=lang,
+            grounded=True,
+            answered_from_data=True,
+            referenced_observation=latest_ref,  # type: ignore[arg-type]
+            observation_age_seconds=round(obs_age_seconds, 1),
+            needs_fresh_observation=(session.status == "active" and is_stale),
             timing_ms={"reasoning_ms": round((time.perf_counter() - t0) * 1000, 2)},
         )
 
@@ -478,10 +581,13 @@ def reason_about_question(
             session_id=session.session_id,
             question=question,
             answer=_build_place_summary(latest_obs, lang),
+            answer_en=_build_place_summary(latest_obs, "en"),
             language=lang,
             grounded=True,
             answered_from_data=True,
             referenced_observation=latest_ref,  # type: ignore[arg-type]
+            observation_age_seconds=round(obs_age_seconds, 1),
+            needs_fresh_observation=(session.status == "active" and is_stale),
             timing_ms={"reasoning_ms": round((time.perf_counter() - t0) * 1000, 2)},
         )
 

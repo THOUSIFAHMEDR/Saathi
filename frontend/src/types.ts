@@ -126,6 +126,8 @@ export interface AskResponse {
   referenced_class?: string | null;
   reasoning_path?: string;
   needs_fresh_observation?: boolean;
+  answer_en?: string | null;
+  observation_age_seconds?: number | null;
   timing_ms?: Record<string, number>;
 }
 
@@ -185,6 +187,8 @@ export interface HealthResponse {
   app_name: string;
   version: string;
   git_commit?: string;
+  build_id?: string;
+  server_started_at?: string;
   models: ModelRuntimeInfo;
   privacy_mode: string;
 }
@@ -204,6 +208,7 @@ export interface DiagnosticTrace {
   timestamp: string;
   app_version?: string;
   git_commit?: string;
+  build_id?: string;
   input_source: "microphone" | "debug_text";
   audio_duration_s: number | null;
   audio_format: string | null;

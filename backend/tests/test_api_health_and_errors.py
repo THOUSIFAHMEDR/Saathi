@@ -13,6 +13,9 @@ def test_health_endpoint():
     data = resp.json()
     assert data["status"] in ("ok", "degraded")
     assert data["privacy_mode"] == "in-memory-session-only"
+    assert "git_commit" in data
+    assert "build_id" in data
+    assert "server_started_at" in data
     assert data["models"]["configured_device"] == "cpu"
     assert data["models"]["vision_model"] in (
         "yolo26s-objv1-150_openvino_model",
@@ -20,6 +23,20 @@ def test_health_endpoint():
         "yolo11n.pt",
     )
     assert data["models"]["speech_model"] == "faster-whisper-base"
+
+
+def test_tts_evaluation_endpoint():
+    resp = client.get("/api/tts/evaluation")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "mms_tts" in data["engines"]
+    assert "espeak_ng" in data["engines"]
+    assert "piper" in data["engines"]
+    assert "platform_sapi" in data["engines"]
+    assert data["engines"]["mms_tts"]["kannada_supported"] is True
+    assert data["engines"]["espeak_ng"]["kannada_supported"] is True
+    assert data["engines"]["mms_tts"]["intelligibility_score"] >= 4.0
+    assert data["engines"]["espeak_ng"]["typical_latency_ms"] <= 30
 
 
 def test_capabilities_endpoint_lists_all_22_eighth_schedule_languages():

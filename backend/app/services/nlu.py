@@ -209,11 +209,17 @@ def detect_modifier(text: str) -> str:
     lower = text.strip().lower()
     if any(k in lower for k in ("explain", "what do you mean", "clarify", "repeat", "समझाओ", "मतलब", "फिर से बोलो", "ವಿವರಿಸಿ", "ಅರ್ಥ", "ಮತ್ತೆ ಹೇಳಿ")):
         return "clarify"
+    if any(re.search(p, lower) for p in (r"\banything else\b", r"\bwhat else\b", r"\bany other\b", r"और कुछ", r"ಬೇರೇನಾದರೂ", r"ಇನ್ನೇನಾದರೂ")):
+        return "anything_else"
+    if any(re.search(p, lower) for p in (r"\bon (?:my |the )?left\b", r"\bto the left\b", r"\bleft side\b", r"बाईं ओर", r"बाईं तरफ़", r"बाईं तरफ", r"ಎಡಭಾಗದಲ್ಲಿ", r"ಎಡಗಡೆ", r"ಎಡಕ್ಕೆ")):
+        return "spatial_left"
+    if any(re.search(p, lower) for p in (r"\bon (?:my |the )?right\b", r"\bto the right\b", r"\bright side\b", r"दाईं ओर", r"दाईं तरफ़", r"दाईं तरफ", r"ಬಲಭಾಗದಲ್ಲಿ", r"ಬಲಗಡೆ", r"ಬಲಕ್ಕೆ")):
+        return "spatial_right"
     if any(k in lower for k in ("more", "fewer", "less", "increased", "decreased", "than before", "ज़्यादा", "ज्यादा", "कम", "बढ़", "घट", "ಹೆಚ್ಚು", "ಕಡಿಮೆ")):
         return "more_or_fewer"
     if any(k in lower for k in ("earlier", "before", "previous", "first observation", "first time", "पहले", "ಮೊದಲು")):
         return "previous_observation"
-    if any(k in lower for k in ("disappear", "gone", "missing", "left", "गायब", "चला गया", "ಕಾಣೆಯಾಗಿದೆ", "ಹೋಗಿದೆ")):
+    if any(re.search(p, lower) for p in (r"\bdisappear", r"\bgone\b", r"\bmissing\b", r"\bhas left\b", r"\bhave left\b", r"गायब", r"चला गया", r"ಕಾಣೆಯಾಗಿದೆ", r"ಹೋಗಿದೆ")):
         return "disappeared"
     if any(k in lower for k in ("still there", "still visible", "still here", "अभी भी", "ಇನ್ನೂ ಇದೆಯಾ", "ಇನ್ನೂ ಕಾಣ")):
         return "still_there"

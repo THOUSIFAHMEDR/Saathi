@@ -11,7 +11,7 @@ venv/
 *.onnx
 *.bin
 .model_cache/
-models/
+/models/
 
 # Node / Frontend
 node_modules/
