@@ -495,7 +495,11 @@ def reason_about_question(
         )
 
     # 7. Comparison / Disappeared / Change questions ("What changed?", "Has anything disappeared?")
-    if parsed.semantic_intent == "check_changes" or parsed.modifier in ("disappeared", "more_or_fewer"):
+    if (
+        parsed.semantic_intent in ("check_changes", "check_again")
+        or "change" in question.lower()
+        or parsed.modifier in ("check_changes", "disappeared", "more_or_fewer")
+    ):
         if session.comparison is None:
             return AskResponse(
                 session_id=session.session_id,

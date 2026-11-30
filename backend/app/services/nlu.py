@@ -31,9 +31,16 @@ _SEMANTIC_ANCHORS: dict[str, list[str]] = {
         "Can you describe my surroundings?",
         "What is in front of me right now?",
         "Tell me what you see here.",
+        "Tell me what is here.",
+        "What is here?",
+        "Check my surroundings.",
+        "Scan surroundings.",
+        "Look around.",
         "Start awareness and observe my surroundings.",
         "मेरे आसपास क्या है?",
         "मेरे सामने क्या दिखाई दे रहा है?",
+        "यहाँ क्या है?",
+        "ಇಲ್ಲಿ ಏನಿದೆ?",
         "ನನ್ನ ಮುಂದೆ ಏನಿದೆ?",
         "ನನ್ನ ಸುತ್ತಮುತ್ತ ಏನಿದೆ ಹೇಳಿ?",
     ],
@@ -46,6 +53,16 @@ _SEMANTIC_ANCHORS: dict[str, list[str]] = {
     ],
     "check_changes": [
         "Check again.",
+        "Capture again.",
+        "Look again.",
+        "Scan again.",
+        "Take another look.",
+        "Can you look once more?",
+        "Look once more.",
+        "Check once more.",
+        "Has anything changed?",
+        "Did anything change?",
+        "Check for changes.",
         "What has changed?",
         "Check my surroundings again.",
         "Has anything disappeared or gone missing?",
@@ -55,9 +72,11 @@ _SEMANTIC_ANCHORS: dict[str, list[str]] = {
         "क्या कुछ बदला है?",
         "क्या कोई वस्तु गायब हो गई?",
         "क्या पहले से ज़्यादा लोग हैं?",
+        "फिर से देखो।",
         "ಏನಾದರೂ ಬದಲಾಗಿದೆಯೇ?",
         "ಏನಾದರೂ ಕಾಣೆಯಾಗಿದೆಯೇ?",
         "ಮತ್ತೊಮ್ಮೆ ಸುತ್ತಮುತ್ತ ಪರಿಶೀಲಿಸಿ.",
+        "ಮತ್ತೊಮ್ಮೆ ನೋಡಿ.",
     ],
     "object_query": [
         "Can you see a chair?",
@@ -209,6 +228,20 @@ def detect_modifier(text: str) -> str:
     lower = text.strip().lower()
     if any(k in lower for k in ("explain", "what do you mean", "clarify", "repeat", "समझाओ", "मतलब", "फिर से बोलो", "ವಿವರಿಸಿ", "ಅರ್ಥ", "ಮತ್ತೆ ಹೇಳಿ")):
         return "clarify"
+    if any(re.search(p, lower) for p in (
+        r"\b(again|once more|another look|take a look|check again|look again|capture again|scan again)\b",
+        r"\b(has |have |did )?(anything|something) changed?\b",
+        r"\b(what has changed|what changed|any changes?|check for changes)\b",
+        r"फिर से", r"दोबारा", r"क्या बदला", r"ಬದಲಾಗಿದೆಯೇ", r"ಮತ್ತೊಮ್ಮೆ", r"ಮತ್ತೆ ನೋಡಿ",
+    )):
+        return "check_changes"
+    if any(re.search(p, lower) for p in (
+        r"\b(what is (around me|here|in front of me)|what's (around me|here|in front of me))\b",
+        r"\b(tell me what is (around me|here)|what do you see (here|around me))\b",
+        r"\b(check (my )?surroundings|scan surroundings|look around)\b",
+        r"आसपास क्या", r"सामने क्या", r"यहाँ क्या", r"ಸುತ್ತಮುತ್ತ ಏನಿದೆ", r"ಮುಂದೆ ಏನಿದೆ", r"ಇಲ್ಲಿ ಏನಿದೆ",
+    )):
+        return "describe_surroundings"
     if any(re.search(p, lower) for p in (r"\banything else\b", r"\bwhat else\b", r"\bany other\b", r"और कुछ", r"ಬೇರೇನಾದರೂ", r"ಇನ್ನೇನಾದರೂ")):
         return "anything_else"
     if any(re.search(p, lower) for p in (r"\bon (?:my |the )?left\b", r"\bto the left\b", r"\bleft side\b", r"बाईं ओर", r"बाईं तरफ़", r"बाईं तरफ", r"ಎಡಭಾಗದಲ್ಲಿ", r"ಎಡಗಡೆ", r"ಎಡಕ್ಕೆ")):
@@ -357,16 +390,18 @@ class MultilingualNLUService:
             return "previous_observation", 0.85
         if modifier == "place_summary":
             return "place_summary", 0.85
-        if modifier in ("disappeared", "more_or_fewer") or any(
+        if modifier == "check_changes" or any(
             k in lower for k in ("change", "again", "differ", "बदल", "ಬದಲ")
         ):
-            return "check_changes", 0.82
+            return "check_changes", 0.90
+        if modifier == "describe_surroundings" or any(
+            k in lower for k in ("around", "surround", "in front", "describe", "what is here", "what's here", "आसपास", "सामने", "ಸುತ್ತ", "ಮುಂದೆ")
+        ):
+            return "describe_surroundings", 0.90
         if target_class is not None or any(
             k in lower for k in ("how many", "see", "visible", "anyone", "there", "कितने", "ಎಷ್ಟು", "ಇದೆಯಾ", "कहाँ", "ಎಲ್ಲಿ")
         ):
             return "object_query", 0.80
-        if any(k in lower for k in ("around", "surround", "in front", "describe", "आसपास", "सामने", "ಸುತ್ತ", "ಮುಂದೆ")):
-            return "describe_surroundings", 0.82
         return "unknown", 0.35
 
     def analyze(
@@ -416,7 +451,13 @@ class MultilingualNLUService:
             sem_intent, sem_conf = self._lexical_fallback_intent(cleaned, modifier, target_class)
 
         # Disambiguate comparative / coreference / out-of-scope structural cues
-        if modifier == "out_of_scope" and sem_conf < 0.72:
+        if modifier == "check_changes":
+            sem_intent = "check_changes"
+            sem_conf = max(sem_conf, 0.90)
+        elif modifier == "describe_surroundings":
+            sem_intent = "describe_surroundings"
+            sem_conf = max(sem_conf, 0.90)
+        elif modifier == "out_of_scope" and sem_conf < 0.72:
             sem_intent = "out_of_scope"
         elif modifier == "clarify":
             sem_intent = "clarify"

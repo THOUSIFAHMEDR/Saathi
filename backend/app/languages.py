@@ -5,6 +5,7 @@ command recognition, and localized response templates kept separate from compute
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import Literal
 
 from app.models.schemas import (
@@ -755,23 +756,58 @@ _COMMAND_PATTERNS: list[tuple[CommandIntent, tuple[str, ...]]] = [
         r"ನೀವು ಏನು ಮಾಡಬಲ್ಲಿರಿ",
         r"ಸಹಾಯ",
     )),
+    ("check_again", (
+        r"\bcheck again\b",
+        r"\bcapture again\b",
+        r"\blook again\b",
+        r"\bscan again\b",
+        r"\btake (another|a) look\b",
+        r"\b(can you )?look once more\b",
+        r"\blook once more\b",
+        r"\bcheck once more\b",
+        r"\btake another look\b",
+        r"\bcheck (my )?surroundings again\b",
+        r"\blook around again\b",
+        r"\bobserve again\b",
+        r"\b(has |have |did )?(anything|something) changed?\b",
+        r"\bwhat has changed\b",
+        r"\bwhat changed\b",
+        r"\banything changed\b",
+        r"\bany changes\b",
+        r"\bcheck for changes\b",
+        r"फिर से देखो",
+        r"दोबारा देखो",
+        r"फिर से जांचो",
+        r"फिर से स्कैन करो",
+        r"क्या बदला",
+        r"क्या कुछ बदला",
+        r"क्या बदलाव",
+        r"ಮತ್ತೆ ನೋಡಿ",
+        r"ಮತ್ತೊಮ್ಮೆ ಪರಿಶೀಲಿಸಿ",
+        r"ಮತ್ತೊಮ್ಮೆ ನೋಡಿ",
+        r"ಏನು ಬದಲಾಗಿದೆ",
+        r"ಏನಾದರೂ ಬದಲಾಗಿದೆಯೇ",
+    )),
     ("start_awareness", (
         r"\bstart awareness\b",
         r"\bbegin awareness\b",
         r"\bstart session\b",
         r"\bopen camera\b",
-        r"\btell me what is around me\b",
-        r"\bwhat is around me\b",
-        r"\bwhat's around me\b",
-        r"\bobserve my surroundings\b",
-        r"\bobserve surroundings\b",
-        r"\blook around\b",
-        r"\bwhat is in front of me\b",
-        r"\bscan surroundings\b",
+        r"\bcheck (my )?surroundings(?!\s+again|\s+once more)\b",
+        r"\btell me what is (around me|here)\b",
+        r"\btell me what is here\b",
+        r"\bwhat is (around me|here|in front of me)\b",
+        r"\bwhat's (around me|here|in front of me)\b",
+        r"\bwhat do you see here\b",
+        r"\bobserve my surroundings(?!\s+again)\b",
+        r"\bobserve surroundings(?!\s+again)\b",
+        r"\blook around(?!\s+again)\b",
+        r"\bscan surroundings(?!\s+again)\b",
         r"जागरूकता शुरू",
         r"अवेयरनेस शुरू",
         r"मेरे आसपास क्या है",
         r"आसपास क्या है",
+        r"यहाँ क्या है",
         r"चारों ओर देखो",
         r"सामने क्या है",
         r"शुरू करो",
@@ -781,6 +817,7 @@ _COMMAND_PATTERNS: list[tuple[CommandIntent, tuple[str, ...]]] = [
         r"ಜಾಗೃತಿ ಪ್ರಾರಂಭಿಸಿ",
         r"ಸುತ್ತಮುತ್ತ ಏನಿದೆ",
         r"ನನ್ನ ಸುತ್ತ ಏನಿದೆ",
+        r"ಇಲ್ಲಿ ಏನಿದೆ",
         r"ಮುಂದೆ ಏನಿದೆ",
         r"ಪ್ರಾರಂಭಿಸಿ",
         r"ಶುರು ಮಾಡಿ",
@@ -814,24 +851,6 @@ _COMMAND_PATTERNS: list[tuple[CommandIntent, tuple[str, ...]]] = [
         r"ಮೊದಲ ವೀಕ್ಷಣೆ",
         r"ಮೊದಲ ಸೆರೆಹಿಡಿ",
     )),
-    ("check_again", (
-        r"\bcheck again\b",
-        r"\blook again\b",
-        r"\bobserve again\b",
-        r"\bwhat has changed\b",
-        r"\bwhat changed\b",
-        r"\banything changed\b",
-        r"\bany changes\b",
-        r"फिर से देखो",
-        r"दोबारा देखो",
-        r"फिर से जांचो",
-        r"क्या बदला",
-        r"क्या बदलाव",
-        r"ಮತ್ತೆ ನೋಡಿ",
-        r"ಮತ್ತೊಮ್ಮೆ ಪರಿಶೀಲಿಸಿ",
-        r"ಏನು ಬದಲಾಗಿದೆ",
-        r"ಏನಾದರೂ ಬದಲಾಗಿದೆಯೇ",
-    )),
     ("compare", (
         r"\bcompare\b",
         r"\bcompare views\b",
@@ -863,6 +882,78 @@ _COMMAND_PATTERNS: list[tuple[CommandIntent, tuple[str, ...]]] = [
 ]
 
 
+@dataclass
+class LanguageClassificationResult:
+    """Multi-signal language classification result."""
+
+    detected_language: str
+    confidence: float
+    reason: str
+    whisper_language: str
+    whisper_confidence: float
+    transcript_language: str
+    response_language: str
+    is_fallback: bool = False
+
+
+# High-frequency English words in accessibility & assistive vision contexts
+ENGLISH_VOCABULARY: set[str] = {
+    # Functional / interrogative words
+    "what", "is", "are", "there", "here", "around", "me", "my", "in", "front", "of", "on", "the",
+    "a", "an", "to", "at", "by", "for", "with", "from", "can", "could", "you", "tell", "describe",
+    "see", "look", "how", "many", "much", "do", "does", "did", "has", "have", "had", "will", "would",
+    "it", "this", "that", "these", "those", "they", "them", "anyone", "someone", "anybody", "somebody",
+    "anything", "something", "nothing", "everything", "any", "some", "all", "no", "yes", "not",
+    # Actions & control commands
+    "start", "stop", "begin", "awareness", "session", "camera", "capture", "check", "scan", "take",
+    "another", "again", "once", "more", "fewer", "less", "changed", "change", "changes", "differ",
+    "disappeared", "missing", "gone", "visible", "detected", "nearby", "close", "far", "left", "right",
+    "side", "position", "positioned", "still", "place", "room", "area", "layout", "useful", "summary",
+    "summarize", "help", "pause", "resume", "continue", "repeat", "clarify", "explain", "slow", "slowly",
+    "slower", "fast", "faster", "normal", "speed", "contrast", "high", "good", "ok", "okay", "please",
+    "first", "second", "view", "observation", "shut", "down", "listening", "mic", "microphone", "mute",
+    # Everyday object classes
+    "person", "people", "man", "woman", "human", "chair", "chairs", "seat", "couch", "sofa", "table",
+    "desk", "bottle", "bottles", "cup", "cups", "mug", "laptop", "computer", "phone", "phones", "mobile",
+    "smartphone", "headphones", "headset", "earphones", "keys", "key", "charger", "cable", "bag", "backpack",
+    "wallet", "purse", "pen", "notebook", "book", "door", "window", "fan", "shoes", "glasses", "spectacles",
+    "clock", "watch", "bed", "tv", "screen", "monitor", "cabinet", "mirror", "lamp",
+}
+
+ROMANIZED_HINDI_VOCABULARY: set[str] = {
+    "kya", "hai", "hain", "ho", "hoga", "kuch", "koyi", "koi", "kaun", "kisko", "kahan", "kidhar",
+    "yahan", "vahan", "wahan", "aaspas", "samne", "aage", "peeche", "upar", "neeche", "daayein", "baayein",
+    "meri", "mere", "mera", "mujhe", "hum", "humein", "tum", "aap", "aapka", "aapki", "tera",
+    "badla", "badlav", "badal", "gayab", "chala", "gaya", "dikha", "dikh", "dikhta", "raha", "rahe",
+    "rahi", "shuru", "karo", "kijiye", "band", "roko", "rok", "jaanch", "dekho", "dekh", "batao",
+    "bataiye", "samjhao", "dheere", "tez", "madad", "sahayata", "kitne", "kitna", "kitni", "pehla",
+    "doosra", "dusra", "phir", "se", "aur", "ab", "bhi", "thoda", "tulna", "vastu", "vastuyein",
+    "kursi", "mej", "kitab", "darwaza", "chabi", "pankha",
+}
+
+ROMANIZED_KANNADA_VOCABULARY: set[str] = {
+    "enide", "ideya", "ide", "illa", "illave", "idu", "adu", "avu", "ivugalanna", "avugalanna",
+    "nanna", "namma", "nimma", "nanage", "namage", "nimage", "yaru", "yaradaru", "ellaru", "yavudu",
+    "suttamutta", "munde", "hinde", "balagade", "edagade", "balakke", "edakke", "elli", "illi", "alli",
+    "helu", "heli", "kanuttideya", "kanisuttideya", "kanisutta", "kanisuttide", "kanodu", "nodi",
+    "badalagideya", "badalavane", "kaneyagideya", "hogide", "nillisi", "shuru", "madi", "madiri",
+    "eradu", "modalu", "matte", "innu", "inondu", "innomme", "ondhe", "ondhu", "ondh", "estu",
+    "astu", "hege", "kooda", "bega", "nidanavagi", "sahaya", "arivu", "jagriti", "vastugalu",
+    "kurchi", "meju", "pustaka", "bagilu", "kitaki", "dipa",
+}
+
+ROMANIZED_HINDI_STRONG_MARKERS: set[str] = {
+    "kya", "hai", "hain", "kuch", "badla", "aaspas", "samne", "dikha", "dikh", "raha",
+    "rahe", "rahi", "shuru", "karo", "kijiye", "band", "batao", "bataiye", "kitne", "pehla", "doosra",
+}
+
+ROMANIZED_KANNADA_STRONG_MARKERS: set[str] = {
+    "enide", "ideya", "ide", "illa", "kanuttideya", "kanisuttideya", "kanisutta", "kanisuttide",
+    "suttamutta", "munde", "edagade", "balagade", "badalagideya", "nillisi", "shuru", "madi",
+    "yaradaru", "ellaru",
+}
+
+
 def detect_script_language(text: str) -> str | None:
     """Detect Hindi (Devanagari) or Kannada script presence for short/mixed-language utterances."""
     if any("\u0C80" <= ch <= "\u0CFF" for ch in text):
@@ -870,6 +961,144 @@ def detect_script_language(text: str) -> str | None:
     if any("\u0900" <= ch <= "\u097F" for ch in text):
         return "hi"
     return None
+
+
+def classify_utterance_language(
+    transcript: str,
+    whisper_lang: str = "en",
+    whisper_prob: float = 0.0,
+    current_session_lang: str = "en",
+    preferred_lang: str | None = None,
+) -> LanguageClassificationResult:
+    """Multi-signal language classification combining script, lexical analysis, acoustic confidence, and session state.
+
+    Robustly recognizes English sentences spoken with an Indian accent without misclassifying them as Hindi.
+    Simultaneously preserves full natural support for genuine Hindi, Kannada, romanized Indic, and code-mixed speech.
+    """
+    clean_text = transcript.strip()
+    norm_whisper = normalize_language_code(whisper_lang)
+    norm_current = normalize_language_code(current_session_lang)
+    norm_pref = normalize_language_code(preferred_lang) if preferred_lang else None
+
+    if not clean_text:
+        fallback = norm_pref or norm_current
+        return LanguageClassificationResult(
+            detected_language=fallback,
+            confidence=0.5,
+            reason="empty_transcript_fallback",
+            whisper_language=whisper_lang,
+            whisper_confidence=whisper_prob,
+            transcript_language=fallback,
+            response_language=fallback,
+            is_fallback=True,
+        )
+
+    # 1. Native Unicode script evidence (Devanagari / Kannada) is definitive
+    if any("\u0C80" <= ch <= "\u0CFF" for ch in clean_text):
+        resp_lang = norm_pref or "kn"
+        return LanguageClassificationResult(
+            detected_language="kn",
+            confidence=0.99,
+            reason="kannada_script",
+            whisper_language=whisper_lang,
+            whisper_confidence=whisper_prob,
+            transcript_language="kn",
+            response_language=resp_lang,
+            is_fallback=False,
+        )
+
+    if any("\u0900" <= ch <= "\u097F" for ch in clean_text):
+        resp_lang = norm_pref or "hi"
+        return LanguageClassificationResult(
+            detected_language="hi",
+            confidence=0.99,
+            reason="devanagari_script",
+            whisper_language=whisper_lang,
+            whisper_confidence=whisper_prob,
+            transcript_language="hi",
+            response_language=resp_lang,
+            is_fallback=False,
+        )
+
+    # 2. Transcript lexical analysis for Latin-script and romanized Indic utterances
+    raw_tokens = re.findall(r"\b[a-zA-Z']+\b", clean_text.lower())
+    tokens = [t for t in raw_tokens if len(t) > 0]
+
+    en_matches = sum(1 for t in tokens if t in ENGLISH_VOCABULARY)
+    hi_matches = sum(1 for t in tokens if t in ROMANIZED_HINDI_VOCABULARY)
+    kn_matches = sum(1 for t in tokens if t in ROMANIZED_KANNADA_VOCABULARY)
+
+    has_strong_hi = any(t in ROMANIZED_HINDI_STRONG_MARKERS for t in tokens)
+    has_strong_kn = any(t in ROMANIZED_KANNADA_STRONG_MARKERS for t in tokens)
+
+    # Strong Indic grammatical particles identify romanized Kannada or Hindi (even with English loan nouns like 'Laptop')
+    if has_strong_kn or (kn_matches >= 1 and kn_matches >= en_matches and kn_matches >= hi_matches):
+        resp_lang = norm_pref or "kn"
+        return LanguageClassificationResult(
+            detected_language="kn",
+            confidence=0.92,
+            reason="transcript_lexical_romanized_kannada",
+            whisper_language=whisper_lang,
+            whisper_confidence=whisper_prob,
+            transcript_language="kn",
+            response_language=resp_lang,
+            is_fallback=False,
+        )
+
+    if has_strong_hi or (hi_matches >= 1 and hi_matches >= en_matches and hi_matches >= kn_matches):
+        resp_lang = norm_pref or "hi"
+        return LanguageClassificationResult(
+            detected_language="hi",
+            confidence=0.92,
+            reason="transcript_lexical_romanized_hindi",
+            whisper_language=whisper_lang,
+            whisper_confidence=whisper_prob,
+            transcript_language="hi",
+            response_language=resp_lang,
+            is_fallback=False,
+        )
+
+    # Clear English utterance: contains English vocabulary and zero Indic markers
+    if en_matches >= 1 and not has_strong_hi and not has_strong_kn and hi_matches == 0 and kn_matches == 0:
+        resp_lang = norm_pref or "en"
+        conf = min(0.98, 0.88 + 0.03 * en_matches)
+        return LanguageClassificationResult(
+            detected_language="en",
+            confidence=conf,
+            reason="transcript_lexical_english",
+            whisper_language=whisper_lang,
+            whisper_confidence=whisper_prob,
+            transcript_language="en",
+            response_language=resp_lang,
+            is_fallback=False,
+        )
+
+    # 3. High-confidence acoustic Whisper prediction (when transcript has no clear dictionary hits)
+    if norm_whisper in DEMONSTRABLE_LANGUAGES and whisper_prob >= 0.70:
+        resp_lang = norm_pref or norm_whisper
+        return LanguageClassificationResult(
+            detected_language=norm_whisper,
+            confidence=whisper_prob,
+            reason="whisper_acoustic_confident",
+            whisper_language=whisper_lang,
+            whisper_confidence=whisper_prob,
+            transcript_language=norm_whisper,
+            response_language=resp_lang,
+            is_fallback=False,
+        )
+
+    # 4. User explicit preference or session state fallback
+    fallback_lang = norm_pref or norm_current
+    return LanguageClassificationResult(
+        detected_language=fallback_lang,
+        confidence=0.75 if norm_pref else 0.60,
+        reason="user_preference" if norm_pref else "session_fallback",
+        whisper_language=whisper_lang,
+        whisper_confidence=whisper_prob,
+        transcript_language=fallback_lang,
+        response_language=fallback_lang,
+        is_fallback=True,
+    )
 
 
 def resolve_utterance_language(
@@ -882,39 +1111,14 @@ def resolve_utterance_language(
 
     Returns: (detected_lang, active_response_lang, used_fallback)
     """
-    script_lang = detect_script_language(transcript)
-    norm_whisper = normalize_language_code(whisper_lang)
-    norm_fallback = normalize_language_code(fallback_lang)
-
-    # 1. Native Indic script presence (Kannada / Devanagari) unconditionally determines language
-    if script_lang in ("hi", "kn"):
-        return script_lang, script_lang, False
-
-    # 2. Confident or moderate detection of demonstrable Indian languages
-    if norm_whisper in ("hi", "kn") and whisper_prob >= 0.25:
-        return norm_whisper, norm_whisper, False
-
-    # 3. Confident English detection
-    if norm_whisper == "en" and whisper_prob >= 0.50:
-        return "en", "en", False
-
-    # 4. Low-confidence English detection with active session in Kannada/Hindi
-    if norm_whisper == "en" and whisper_prob < 0.50 and norm_fallback in ("hi", "kn"):
-        return norm_fallback, norm_fallback, True
-
-    if norm_whisper in DEMONSTRABLE_LANGUAGES and whisper_prob >= 0.35:
-        return norm_whisper, norm_whisper, False
-
-    # Short ASCII English commands can still have modest language probability
-    if norm_whisper == "en" and any("a" <= ch.lower() <= "z" for ch in transcript) and whisper_prob >= 0.20:
-        return "en", "en", False
-
-    if norm_whisper in LANGUAGE_REGISTRY and whisper_prob >= 0.50:
-        # Experimental/unsupported language detected confidently; keep response templates in fallback
-        return norm_whisper, get_template_language(norm_fallback), True
-
-    # Uncertain detection: fall back to current/remembered preference without locking future turns
-    return norm_whisper, get_template_language(norm_fallback), True
+    res = classify_utterance_language(
+        transcript=transcript,
+        whisper_lang=whisper_lang,
+        whisper_prob=whisper_prob,
+        current_session_lang=fallback_lang,
+        preferred_lang=None,
+    )
+    return res.detected_language, res.response_language, res.is_fallback
 
 
 def parse_fast_control_command(text: str) -> tuple[CommandIntent, str | None]:
@@ -964,6 +1168,8 @@ def parse_fast_control_command(text: str) -> tuple[CommandIntent, str | None]:
         "normal_contrast",
         "capture_first",
         "capture_second",
+        "check_again",
+        "start_awareness",
     }
     for intent, patterns in _COMMAND_PATTERNS:
         if intent in fast_intents and any(re.search(pat, cleaned) for pat in patterns):

@@ -108,7 +108,7 @@ def test_no_meaningful_change():
     assert comp.has_meaningful_change is False
     assert comp.changes == []
     assert len(comp.unchanged_classes) == 1
-    assert "no meaningful object-level changes" in comp.spoken_summary.lower()
+    assert "no changes noticed" in comp.spoken_summary.lower() or "no meaningful object-level changes" in comp.spoken_summary.lower()
 
 
 def test_low_confidence_uncertain_comparison_suppresses_noisy_alerts():

@@ -110,10 +110,17 @@ export function DeveloperPanel({
         </p>
         <div className="quick-chips" style={{ marginBottom: "0.5rem" }}>
           {[
-            "Start awareness",
-            "Can you tell me what's around me?",
-            "Can you see a chair?",
-            "Is it still there?",
+            "Capture again",
+            "ok, start awareness",
+            "Look again",
+            "Scan again",
+            "Take another look",
+            "Check my surroundings",
+            "Can you look once more?",
+            "Tell me what is here",
+            "Has anything changed?",
+            "What is on my left?",
+            "Anything else?",
             "ನನ್ನ ಸುತ್ತಮುತ್ತ ಏನಿದೆ?",
             "मेरे आसपास कितने लोग हैं?",
             "Chair ಇನ್ನೂ ಇದೆಯಾ?",
@@ -174,7 +181,10 @@ export function DeveloperPanel({
                 <tr><th>Audio Duration / Format / Size</th><td>{latestTrace.audio_duration_s ?? "N/A"}s | {latestTrace.audio_format ?? "N/A"} | {latestTrace.audio_size_bytes ?? "N/A"} bytes</td></tr>
                 <tr><th>Raw Transcription</th><td>{latestTrace.raw_transcription || "(empty)"}</td></tr>
                 <tr><th>Normalized Transcription</th><td>{latestTrace.normalized_transcription || "(empty)"}</td></tr>
-                <tr><th>Detected Language &amp; Confidence</th><td><code>{latestTrace.detected_language}</code> ({latestTrace.language_confidence !== null ? `${Math.round(latestTrace.language_confidence * 100)}%` : "N/A"})</td></tr>
+                <tr><th>Detected Language &amp; Confidence</th><td><code>{latestTrace.detected_language}</code> ({latestTrace.language_confidence !== null ? `${Math.round(latestTrace.language_confidence * 100)}%` : "N/A"}) via <em>{latestTrace.language_selection_reason ?? "unknown"}</em></td></tr>
+                <tr><th>Whisper vs Transcript Language</th><td>Whisper: <code>{latestTrace.whisper_language ?? "N/A"}</code> ({latestTrace.whisper_confidence !== undefined && latestTrace.whisper_confidence !== null ? `${Math.round(latestTrace.whisper_confidence * 100)}%` : "N/A"}) | Transcript: <code>{latestTrace.transcript_language ?? "N/A"}</code></td></tr>
+                <tr><th>Language Retry Status</th><td>{latestTrace.retry_attempted ? `Attempted: ${latestTrace.retry_target_language} (Accepted: ${String(latestTrace.retry_accepted)})` : "None (fast pass - no retry needed)"}</td></tr>
+                <tr><th>Session Language Tracking</th><td>Before: <code>{latestTrace.session_language_before ?? "N/A"}</code> &rarr; After: <code>{latestTrace.session_language_after ?? "N/A"}</code> (Response: <code>{latestTrace.response_language ?? "N/A"}</code>)</td></tr>
                 <tr><th>Predicted Intent &amp; Confidence</th><td><code>{latestTrace.predicted_intent}</code> / <code>{latestTrace.semantic_intent}</code> ({latestTrace.semantic_confidence ?? "N/A"}, {latestTrace.nlu_method})</td></tr>
                 <tr><th>Extracted Objects / Coreference</th><td>{latestTrace.extracted_objects.length ? latestTrace.extracted_objects.join(", ") : "None"} (coref: {String(latestTrace.used_coreference)})</td></tr>
                 <tr><th>Selected Frontend Action</th><td><code>{latestTrace.selected_action}</code></td></tr>

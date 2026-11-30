@@ -173,6 +173,8 @@ class IntentAnalysis(BaseModel):
         "spatial_left",
         "spatial_right",
         "anything_else",
+        "check_changes",
+        "describe_surroundings",
     ] = "none"
     target_language: str | None = None
     method: Literal["semantic_onnx", "lexical_fallback", "rule_fast_path"] = "rule_fast_path"
@@ -194,6 +196,20 @@ class TranscriptionResult(BaseModel):
     language_supported_for_speech_templates: bool = True
     notice: str | None = None
     timing_ms: dict[str, float] = Field(default_factory=dict)
+
+    # Diagnostic telemetry
+    whisper_language: str = "en"
+    whisper_confidence: float = 0.0
+    transcript_language: str = "en"
+    retry_attempted: bool = False
+    retry_target_language: str | None = None
+    retry_transcript: str | None = None
+    retry_accepted: bool = False
+    language_selection_reason: str = "whisper_default"
+    session_language_before: str = "en"
+    session_language_after: str = "en"
+    response_language: str = "en"
+    build_id: str = ""
 
 
 class AskRequest(BaseModel):

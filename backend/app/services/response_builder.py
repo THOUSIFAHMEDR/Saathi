@@ -31,27 +31,26 @@ def format_class_counts(class_counts: dict[str, int], language: str) -> str:
 
 
 def build_observation_summary(obs: ObservationResult, language: str) -> str:
-    """Generate a concise spoken summary of a single real observation."""
+    """Generate a concise, natural spoken summary of surroundings without exposing internal IDs."""
     lang = get_template_language(language)
-    idx = obs.observation_index
 
     if not obs.class_counts:
         if obs.is_low_light:
             return {
-                "en": f"Observation {idx} captured, but the image is too dark to detect objects reliably.",
-                "hi": f"अवलोकन {idx} लिया गया, लेकिन रोशनी कम होने के कारण वस्तुएँ स्पष्ट नहीं दिखीं।",
-                "kn": f"ವೀಕ್ಷಣೆ {idx} ಸೆರೆಹಿಡಿಯಲಾಗಿದೆ, ಆದರೆ ಬೆಳಕು ಕಡಿಮೆಯಾಗಿರುವುದರಿಂದ ವಸ್ತುಗಳನ್ನು ಸ್ಪಷ್ಟವಾಗಿ ಗುರುತಿಸಲು ಆಗಲಿಲ್ಲ.",
+                "en": "The image is too dark to detect objects reliably. Please point towards more light.",
+                "hi": "रोशनी बहुत कम है, वस्तुएं स्पष्ट नहीं दिख रही हैं। कृपया रोशनी की ओर देखें।",
+                "kn": "ಬೆಳಕು ತುಂಬಾ ಕಡಿಮೆಯಿರುವುದರಿಂದ ವಸ್ತುಗಳು ಸ್ಪಷ್ಟವಾಗಿ ಕಾಣಿಸುತ್ತಿಲ್ಲ.",
             }[lang]
         if obs.is_blurry:
             return {
-                "en": f"Observation {idx} captured, but the image is blurry and no objects were reliably detected.",
-                "hi": f"अवलोकन {idx} लिया गया, लेकिन तस्वीर धुंधली होने से कोई वस्तु स्पष्ट रूप से नहीं पहचानी गई।",
-                "kn": f"ವೀಕ್ಷಣೆ {idx} ಸೆರೆಹಿಡಿಯಲಾಗಿದೆ, ಆದರೆ ಚಿತ್ರ ಮಸುಕಾಗಿರುವುದರಿಂದ ಯಾವುದೇ ವಸ್ತುಗಳು ಸ್ಪಷ್ಟವಾಗಿ ಕಾಣಿಸಲಿಲ್ಲ.",
+                "en": "The image is blurry. Please hold the camera steady.",
+                "hi": "तस्वीर धुंधली है। कृपया कैमरा स्थिर रखें।",
+                "kn": "ಚಿತ್ರ ಮಸುಕಾಗಿದೆ. ದಯವಿಟ್ಟು ಕ್ಯಾಮೆರಾವನ್ನು ಸ್ಥಿರವಾಗಿ ಹಿಡಿಯಿರಿ.",
             }[lang]
         return {
-            "en": f"Observation {idx} captured. No recognized objects were detected with sufficient confidence.",
-            "hi": f"अवलोकन {idx} लिया गया। पर्याप्त विश्वास के साथ कोई पहचानी गई वस्तु नहीं मिली।",
-            "kn": f"ವೀಕ್ಷಣೆ {idx} ಸೆರೆಹಿಡಿಯಲಾಗಿದೆ. ಸಾಕಷ್ಟು ಖಚಿತತೆಯೊಂದಿಗೆ ಯಾವುದೇ ವಸ್ತುಗಳು ಪತ್ತೆಯಾಗಲಿಲ್ಲ.",
+            "en": "No recognized objects detected right now. Try pointing the camera towards your surroundings.",
+            "hi": "अभी कोई वस्तु नहीं दिखी। कृपया कैमरा सामने रखें।",
+            "kn": "ಪ್ರಸ್ತುತ ಯಾವುದೇ ವಸ್ತುಗಳು ಕಂಡುಬಂದಿಲ್ಲ. ದಯವಿಟ್ಟು ಕ್ಯಾಮೆರಾವನ್ನು ಮುಂದೆ ಹಿಡಿಯಿರಿ.",
         }[lang]
 
     items_text = format_class_counts(obs.class_counts, lang)
@@ -70,9 +69,9 @@ def build_observation_summary(obs: ObservationResult, language: str) -> str:
         }[lang]
 
     base = {
-        "en": f"Observation {idx} captured. Detected {items_text}.",
-        "hi": f"अवलोकन {idx} लिया गया। {items_text} दिखाई दिए।",
-        "kn": f"ವೀಕ್ಷಣೆ {idx} ಸೆರೆಹಿಡಿಯಲಾಗಿದೆ. {items_text} ಕಂಡುಬಂದಿವೆ.",
+        "en": f"I see {items_text}.",
+        "hi": f"मुझे {items_text} दिखाई दे रहे हैं।",
+        "kn": f"ನನಗೆ {items_text} ಕಾಣಿಸುತ್ತಿವೆ.",
     }[lang]
     return base + quality_note
 
@@ -144,7 +143,7 @@ def build_comparison_summary(comp: ComparisonResult, language: str) -> str:
         joined = _join_items(change_phrases, lang)
         segments.append(
             {
-                "en": f"Detected changes: {joined}.",
+                "en": f"Changes noticed: {joined}.",
                 "hi": f"देखे गए बदलाव: {joined}।",
                 "kn": f"ಕಂಡುಬಂದ ಬದಲಾವಣೆಗಳು: {joined}.",
             }[lang]
@@ -152,9 +151,9 @@ def build_comparison_summary(comp: ComparisonResult, language: str) -> str:
     else:
         segments.append(
             {
-                "en": "No meaningful object-level changes detected between the two views.",
-                "hi": "दोनों दृश्यों के बीच वस्तुओं में कोई स्पष्ट बदलाव नहीं दिखा।",
-                "kn": "ಎರಡು ನೋಟಗಳ ನಡುವೆ ವಸ್ತುಗಳಲ್ಲಿ ಯಾವುದೇ ಸ್ಪಷ್ಟ ಬದಲಾವಣೆ ಕಂಡುಬಂದಿಲ್ಲ.",
+                "en": "No changes noticed. Everything looks the same.",
+                "hi": "कोई बदलाव नहीं दिखा। सब पहले जैसा ही है।",
+                "kn": "ಯಾವುದೇ ಬದಲಾವಣೆ ಕಂಡುಬಂದಿಲ್ಲ. ಎಲ್ಲವೂ ಮೊದಲಿನಂತೆಯೇ ಇದೆ.",
             }[lang]
         )
 

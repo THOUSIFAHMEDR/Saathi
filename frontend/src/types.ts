@@ -113,6 +113,18 @@ export interface TranscriptionResult {
   language_supported_for_speech_templates: boolean;
   notice: string | null;
   timing_ms?: Record<string, number>;
+  whisper_language?: string;
+  whisper_confidence?: number;
+  transcript_language?: string;
+  retry_attempted?: boolean;
+  retry_target_language?: string | null;
+  retry_transcript?: string | null;
+  retry_accepted?: boolean;
+  language_selection_reason?: string;
+  session_language_before?: string;
+  session_language_after?: string;
+  response_language?: string;
+  build_id?: string;
 }
 
 export interface AskResponse {
@@ -217,6 +229,17 @@ export interface DiagnosticTrace {
   normalized_transcription: string;
   detected_language: string;
   language_confidence: number | null;
+  whisper_language?: string;
+  whisper_confidence?: number | null;
+  transcript_language?: string;
+  retry_attempted?: boolean;
+  retry_target_language?: string | null;
+  retry_transcript?: string | null;
+  retry_accepted?: boolean;
+  language_selection_reason?: string;
+  session_language_before?: string;
+  session_language_after?: string;
+  response_language?: string;
   predicted_intent: string;
   semantic_intent: string;
   semantic_confidence: number | null;

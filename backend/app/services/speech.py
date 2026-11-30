@@ -28,6 +28,7 @@ from faster_whisper import WhisperModel
 from app.languages import (
     DEMONSTRABLE_LANGUAGES,
     LANGUAGE_REGISTRY,
+    classify_utterance_language,
     detect_script_language,
     normalize_language_code,
     resolve_utterance_language,
@@ -393,29 +394,52 @@ class SpeechService:
                 if fb_candidate.lower() not in _KNOWN_SILENCE_HALLUCINATIONS:
                     transcript = fb_candidate
 
-            raw_lang = getattr(info, "language", "en") or "en"
-            lang_prob = round(float(getattr(info, "language_probability", 0.0) or 0.0), 4)
+            whisper_initial_lang = getattr(info, "language", "en") or "en"
+            whisper_initial_prob = round(float(getattr(info, "language_probability", 0.0) or 0.0), 4)
+            raw_lang = whisper_initial_lang
+            lang_prob = whisper_initial_prob
+            t_first_pass = round((time.perf_counter() - t_stt0) * 1000, 2)
 
-            # Targeted multi-pass for Indian languages (Kannada & Hindi):
-            # Only trigger retry when user's active session is kn/hi or there is genuine Indic probability (>= 0.15).
-            # Avoid triggering spurious 2nd passes on normal English speech with random low noise probabilities.
+            # Evaluate initial transcript using multi-signal classifier before deciding whether a retry is warranted
+            initial_cls = classify_utterance_language(
+                transcript=transcript,
+                whisper_lang=raw_lang,
+                whisper_prob=lang_prob,
+                current_session_lang=current_active_language,
+                preferred_lang=preferred_language,
+            )
+
             all_probs = dict(getattr(info, "all_language_probs", []) or [])
             kn_prob = all_probs.get("kn", 0.0)
             hi_prob = all_probs.get("hi", 0.0)
 
+            # Targeted multi-pass for Indian languages (Kannada & Hindi):
+            # Crucial Rule: NEVER run a retry pass if the first pass already produced recognized English words
+            # or native Indic script! A retry pass adds 2-3s of latency and can hallucinate false Hindi classification.
+            retry_attempted = False
             test_indian_lang: str | None = None
-            if current_active_language in ("kn", "hi") and (raw_lang == "en" and lang_prob < 0.65):
-                test_indian_lang = current_active_language
-            elif preferred_language in ("kn", "hi") and (raw_lang == "en" and lang_prob < 0.65):
-                test_indian_lang = preferred_language
-            elif kn_prob >= 0.15 and kn_prob >= hi_prob:
-                test_indian_lang = "kn"
-            elif hi_prob >= 0.15:
-                test_indian_lang = "hi"
+            retry_transcript: str | None = None
+            retry_accepted = False
+            t_retry_ms = 0.0
+
+            is_clear_english = (initial_cls.detected_language == "en" and initial_cls.reason == "transcript_lexical_english")
+            has_native_script = bool(detect_script_language(transcript))
+
+            if not is_clear_english and not has_native_script:
+                if current_active_language in ("kn", "hi") and (raw_lang == "en" and lang_prob < 0.50):
+                    test_indian_lang = current_active_language
+                elif preferred_language in ("kn", "hi") and (raw_lang == "en" and lang_prob < 0.50):
+                    test_indian_lang = preferred_language
+                elif kn_prob >= 0.35 and kn_prob >= hi_prob and raw_lang != "kn":
+                    test_indian_lang = "kn"
+                elif hi_prob >= 0.35 and raw_lang != "hi":
+                    test_indian_lang = "hi"
 
             if test_indian_lang and test_indian_lang != raw_lang:
+                retry_attempted = True
+                t_ret0 = time.perf_counter()
                 logger.info(
-                    "Targeted %s STT pass for speech (raw=%s, prob=%.2f, kn_prob=%.2f, hi_prob=%.2f)",
+                    "Targeted %s STT retry pass (raw=%s, prob=%.2f, kn_prob=%.2f, hi_prob=%.2f)",
                     test_indian_lang,
                     raw_lang,
                     lang_prob,
@@ -447,13 +471,21 @@ class SpeechService:
                     if alt_chars >= max_allowed_chars:
                         break
                 alt_cand = deduplicate_repetitive_phrases(" ".join(seg.text.strip() for seg in alt_segments).strip())
+                retry_transcript = alt_cand
+                t_retry_ms = round((time.perf_counter() - t_ret0) * 1000, 2)
+
                 script = detect_script_language(alt_cand)
-                # If native script was generated or meaningful text was detected, accept target transcription
-                if alt_cand and (script == test_indian_lang or len(alt_cand) >= 3):
+                alt_cls = classify_utterance_language(alt_cand, test_indian_lang, 0.80, current_active_language, preferred_language)
+
+                # Only accept alternate pass if it produced native script or genuine romanized Indic vocabulary
+                if alt_cand and (script == test_indian_lang or (alt_cls.detected_language == test_indian_lang and not alt_cls.is_fallback)):
                     logger.info("Targeted %s pass succeeded (script=%s): %s", test_indian_lang, script, alt_cand)
                     transcript = alt_cand
                     raw_lang = test_indian_lang
-                    lang_prob = max(lang_prob, 0.85)
+                    lang_prob = max(lang_prob, 0.75)
+                    retry_accepted = True
+                else:
+                    logger.info("Targeted %s pass rejected; retaining original transcript: %s", test_indian_lang, transcript)
 
         stt_ms = round((time.perf_counter() - t_stt0) * 1000, 2)
 
@@ -474,14 +506,16 @@ class SpeechService:
                 "No clear speech detected in the recording. Please try speaking closer to the microphone."
             )
 
-        fallback_pref = preferred_language or current_active_language
-        detected_lang, resolved_lang, used_lang_fallback = resolve_utterance_language(
+        final_cls = classify_utterance_language(
             transcript=transcript,
             whisper_lang=raw_lang,
             whisper_prob=lang_prob,
-            fallback_lang=fallback_pref,
+            current_session_lang=current_active_language,
+            preferred_lang=preferred_language,
         )
 
+        detected_lang = final_cls.detected_language
+        lang_prob = final_cls.confidence
         entry = LANGUAGE_REGISTRY.get(detected_lang)
         detected_name = entry.name if entry else detected_lang
 
@@ -498,16 +532,16 @@ class SpeechService:
             next_active_lang = analysis.target_language
             notice = None
         else:
-            next_active_lang = resolved_lang
+            next_active_lang = final_cls.response_language
             fallback_entry = LANGUAGE_REGISTRY.get(normalize_language_code(next_active_lang))
             fallback_name = fallback_entry.name if fallback_entry else next_active_lang
-            if detected_lang not in DEMONSTRABLE_LANGUAGES and not used_lang_fallback:
+            if detected_lang not in DEMONSTRABLE_LANGUAGES and final_cls.is_fallback:
+                notice = f"Detected {detected_name}; keeping responses in {fallback_name}."
+            elif detected_lang not in DEMONSTRABLE_LANGUAGES:
                 notice = (
                     f"Detected {detected_name}, which does not have verified SAATHI response templates yet. "
                     f"Responding in {fallback_name}."
                 )
-            elif detected_lang not in DEMONSTRABLE_LANGUAGES and used_lang_fallback:
-                notice = f"Detected {detected_name}; keeping responses in {fallback_name}."
             else:
                 notice = None
 
@@ -527,10 +561,24 @@ class SpeechService:
             notice=notice,
             timing_ms={
                 "decode_ms": decode_ms,
+                "first_pass_ms": t_first_pass,
+                "retry_ms": t_retry_ms,
                 "stt_ms": stt_ms,
                 "nlu_ms": nlu_ms,
                 "total_ms": total_ms,
             },
+            whisper_language=whisper_initial_lang,
+            whisper_confidence=whisper_initial_prob,
+            transcript_language=final_cls.transcript_language,
+            retry_attempted=retry_attempted,
+            retry_target_language=test_indian_lang,
+            retry_transcript=retry_transcript,
+            retry_accepted=retry_accepted,
+            language_selection_reason=final_cls.reason,
+            session_language_before=current_active_language,
+            session_language_after=next_active_lang,
+            response_language=next_active_lang,
+            build_id=settings.build_id,
         )
 
 

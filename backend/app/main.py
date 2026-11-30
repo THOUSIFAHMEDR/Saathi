@@ -12,6 +12,7 @@ from app.config import settings
 from app.languages import (
     DEMONSTRABLE_LANGUAGES,
     LANGUAGE_REGISTRY,
+    classify_utterance_language,
     detect_script_language,
     normalize_language_code,
 )
@@ -352,8 +353,15 @@ async def debug_evaluate_text_intent(payload: DebugTextIntentRequest) -> Transcr
     t0 = time.perf_counter()
     session = session_store.get_or_create(payload.session_id)
     has_obs = session.observation_1 is not None or session.observation_2 is not None
-    script_lang = detect_script_language(payload.text)
-    lang = normalize_language_code(payload.language or script_lang or session.active_language)
+
+    cls_res = classify_utterance_language(
+        transcript=payload.text,
+        whisper_lang="en",
+        whisper_prob=1.0,
+        current_session_lang=session.active_language,
+        preferred_lang=payload.language or session.preferred_language,
+    )
+    lang = cls_res.detected_language
 
     analysis = nlu_service.analyze(
         payload.text,
@@ -363,7 +371,7 @@ async def debug_evaluate_text_intent(payload: DebugTextIntentRequest) -> Transcr
     )
     nlu_ms = round((time.perf_counter() - t0) * 1000, 2)
 
-    next_lang = analysis.target_language if (analysis.command_intent == "switch_language" and analysis.target_language) else lang
+    next_lang = analysis.target_language if (analysis.command_intent == "switch_language" and analysis.target_language) else cls_res.response_language
     session_store.set_language(
         payload.session_id,
         next_lang,
@@ -377,13 +385,13 @@ async def debug_evaluate_text_intent(payload: DebugTextIntentRequest) -> Transcr
         intent=analysis.command_intent,
         referenced_class=analysis.target_class,
     )
-    entry = LANGUAGE_REGISTRY.get(next_lang)
+    entry = LANGUAGE_REGISTRY.get(lang)
     return TranscriptionResult(
         session_id=payload.session_id,
         text=payload.text,
-        detected_language=next_lang,
-        detected_language_name=entry.name if entry else next_lang,
-        language_confidence=1.0,
+        detected_language=lang,
+        detected_language_name=entry.name if entry else lang,
+        language_confidence=cls_res.confidence,
         duration_seconds=0.0,
         recognized_command=analysis.command_intent,
         semantic_analysis=analysis,
@@ -391,4 +399,16 @@ async def debug_evaluate_text_intent(payload: DebugTextIntentRequest) -> Transcr
         active_language=next_lang,
         language_supported_for_speech_templates=(next_lang in DEMONSTRABLE_LANGUAGES),
         timing_ms={"decode_ms": 0.0, "stt_ms": 0.0, "nlu_ms": nlu_ms, "total_ms": nlu_ms},
+        whisper_language="debug_text",
+        whisper_confidence=1.0,
+        transcript_language=cls_res.transcript_language,
+        retry_attempted=False,
+        retry_target_language=None,
+        retry_transcript=None,
+        retry_accepted=False,
+        language_selection_reason=cls_res.reason,
+        session_language_before=session.active_language,
+        session_language_after=next_lang,
+        response_language=next_lang,
+        build_id=settings.build_id,
     )

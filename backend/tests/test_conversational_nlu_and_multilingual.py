@@ -257,3 +257,118 @@ def test_model_reuse_and_concurrent_requests():
 
     assert all(code == 200 for code in statuses)
     session_store.stop_and_clear("concurrent-sess")
+
+
+def test_natural_command_variations():
+    """Verify natural variations requested in diagnostics:
+    - Capture again.
+    - Look again.
+    - Scan again.
+    - Take another look.
+    - Check my surroundings.
+    - Can you look once more?
+    - Tell me what is here.
+    - Has anything changed?
+    """
+    check_again_queries = [
+        "Capture again.",
+        "Look again.",
+        "Scan again.",
+        "Take another look.",
+        "Can you look once more?",
+        "Has anything changed?",
+    ]
+    for q in check_again_queries:
+        analysis = nlu_service.analyze(q, session_active=True, has_observation=True)
+        assert analysis.command_intent == "check_again", (
+            f"Expected check_again for {q!r}, got {analysis.command_intent} ({analysis.semantic_intent})"
+        )
+
+    surroundings_queries = [
+        "Check my surroundings.",
+        "Tell me what is here.",
+    ]
+    for q in surroundings_queries:
+        analysis = nlu_service.analyze(q, session_active=False, has_observation=False)
+        assert analysis.command_intent == "start_awareness" or analysis.semantic_intent == "describe_surroundings", (
+            f"Expected surroundings/awareness for {q!r}, got {analysis.command_intent} ({analysis.semantic_intent})"
+        )
+
+
+def test_multi_signal_language_classification_prevents_false_hindi():
+    """Ensure English sentences with Indian accent are recognized as English,
+    even when Whisper acoustic predicts 'hi' with high probability.
+    Simultaneously verify romanized Indic, code-mixed, and native script utterances.
+    """
+    from app.languages import classify_utterance_language
+
+    # Test 1 from user physical diagnostics: "capture again"
+    res1 = classify_utterance_language("capture again", whisper_lang="hi", whisper_prob=0.85)
+    assert res1.detected_language == "en"
+    assert res1.response_language == "en"
+    assert res1.reason == "transcript_lexical_english"
+
+    # Test 2 from user physical diagnostics: "ok, start awareness"
+    res2 = classify_utterance_language("ok, start awareness", whisper_lang="hi", whisper_prob=0.5796)
+    assert res2.detected_language == "en"
+    assert res2.response_language == "en"
+    assert res2.reason == "transcript_lexical_english"
+
+    # Romanized Hindi
+    res3 = classify_utterance_language("kya badla hai?", whisper_lang="en", whisper_prob=0.40)
+    assert res3.detected_language == "hi"
+    assert res3.response_language == "hi"
+
+    # Romanized Kannada
+    res4 = classify_utterance_language("nanna suttamutta enide?", whisper_lang="en", whisper_prob=0.40)
+    assert res4.detected_language == "kn"
+    assert res4.response_language == "kn"
+
+    # Code-mixed with loan noun
+    res5 = classify_utterance_language("Laptop kanisuttideya?", whisper_lang="en", whisper_prob=0.50)
+    assert res5.detected_language == "kn"
+    assert res5.response_language == "kn"
+
+    # Native scripts
+    res6 = classify_utterance_language("चारों ओर देखो", whisper_lang="hi", whisper_prob=0.90)
+    assert res6.detected_language == "hi"
+    assert res6.reason == "devanagari_script"
+
+    res7 = classify_utterance_language("ನನ್ನ ಸುತ್ತಮುತ್ತ ಏನಿದೆ?", whisper_lang="kn", whisper_prob=0.95)
+    assert res7.detected_language == "kn"
+    assert res7.reason == "kannada_script"
+
+
+def test_spoken_responses_eliminate_technical_jargon():
+    """Verify responses do not expose observation numbers or technical comparison terminology."""
+    from app.services.response_builder import build_comparison_summary, build_observation_summary
+
+    _seed_rich_session()
+    state = session_store.get_or_create("default")
+    assert state.observation_1 is not None
+    assert state.comparison is not None
+
+    obs_summary = build_observation_summary(state.observation_1, "en")
+    assert "observation 1" not in obs_summary.lower()
+    assert "observation 2" not in obs_summary.lower()
+    assert "i see" in obs_summary.lower()
+
+    comp_summary = build_comparison_summary(state.comparison, "en")
+    assert "object-level" not in comp_summary.lower()
+    assert "between the two views" not in comp_summary.lower()
+    assert "changes noticed" in comp_summary.lower() or "no changes noticed" in comp_summary.lower()
+
+
+def test_diagnostic_telemetry_via_text_intent():
+    """Verify rich diagnostic fields are returned in transcription payload."""
+    r = client.post("/api/debug/text-intent", json={"text": "Capture again", "session_id": "default"})
+    assert r.status_code == 200
+    d = r.json()
+    assert d["detected_language"] == "en"
+    assert d["recognized_command"] == "check_again"
+    assert "whisper_language" in d
+    assert "transcript_language" in d
+    assert "retry_attempted" in d
+    assert "language_selection_reason" in d
+    assert "build_id" in d
+
