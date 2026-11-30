@@ -95,6 +95,9 @@ def _call_optional_advanced_provider(
     is_local = url.startswith("http://127.0.0.1") or url.startswith("http://localhost")
     if not is_local and not settings.allow_remote_reasoning:
         return None
+    if not is_local and not settings.adv_reasoning_api_key:
+        logger.info("Optional remote reasoning provider skipped: Key not set.")
+        return "Key not set: optional remote reasoning provider is enabled but no API key was provided."
 
     system_prompt = (
         "You are SAATHI, a concise voice accessibility companion for blind users. "

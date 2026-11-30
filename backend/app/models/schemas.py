@@ -287,6 +287,7 @@ class ModelRuntimeInfo(BaseModel):
     active_device: str
     cuda_available: bool
     cuda_device_name: str | None = None
+    adv_reasoning_status: str = "disabled"
 
 
 class HealthResponse(BaseModel):

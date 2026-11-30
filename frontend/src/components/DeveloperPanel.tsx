@@ -96,6 +96,11 @@ export function DeveloperPanel({
           <span className="badge badge-info">
             Backend: {health ? `${health.status} (${health.models.active_device.toUpperCase()})` : "checking"}
           </span>
+          {health?.models?.adv_reasoning_status === "key_not_set" && (
+            <span className="badge badge-warning" title="Local offline features work without keys. Only optional remote LLM is disabled.">
+              Optional Remote Reasoning: Key not set
+            </span>
+          )}
           <span className="badge badge-muted" title={health?.server_started_at ? `Started: ${health.server_started_at}` : undefined}>
             {health?.build_id || `v${health?.version || "0.2.0"}-${health?.git_commit || "latest"}`}
           </span>

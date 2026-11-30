@@ -192,6 +192,7 @@ export interface ModelRuntimeInfo {
   active_device: string;
   cuda_available: boolean;
   cuda_device_name: string | null;
+  adv_reasoning_status?: string;
 }
 
 export interface HealthResponse {

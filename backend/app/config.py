@@ -3,6 +3,8 @@
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, Union
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,7 +21,7 @@ def _resolve_git_commit() -> str:
             return ref[:7]
     except Exception:
         pass
-    return "2f9d39e"
+    return "f9fb740"
 
 
 _START_TIME = datetime.now(timezone.utc).isoformat()
@@ -47,8 +49,8 @@ class Settings(BaseSettings):
     # Legacy fallback if OpenVINO directory is unavailable
     yolo_model_pt_fallback: str = "yolo26s-objv1-150.pt"
     yolo_imgsz: int = 640
-    # Preferred OpenVINO inference device.  "xpu" = Intel iGPU; falls back to "cpu" automatically.
-    yolo_device: str = "xpu"
+    # Preferred OpenVINO inference device. Defaults to "cpu" for broad compatibility.
+    yolo_device: str = "cpu"
 
     # Secondary open-vocabulary detector: YOLOE-26n (selective use only)
     yolo_open_vocab_model: str = "yoloe-26n-seg.pt"
@@ -84,13 +86,53 @@ class Settings(BaseSettings):
     max_image_bytes: int = 10 * 1024 * 1024
     max_audio_bytes: int = 15 * 1024 * 1024
 
-    # CORS origins for local Vite frontend
+    # CORS origins for local Vite frontend and Docker containers
     cors_origins: list[str] = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "http://localhost:4173",
         "http://127.0.0.1:4173",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
     ]
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, v: Any) -> list[str]:
+        if isinstance(v, str):
+            clean = v.strip()
+            if clean.startswith("[") and clean.endswith("]"):
+                import json
+                try:
+                    parsed = json.loads(clean)
+                    if isinstance(parsed, list):
+                        return [str(item).strip() for item in parsed if item]
+                except Exception:
+                    pass
+            return [origin.strip() for origin in clean.split(",") if origin.strip()]
+        if isinstance(v, list):
+            return [str(item).strip() for item in v if item]
+        return [
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "http://localhost:4173",
+            "http://127.0.0.1:4173",
+            "http://localhost:8000",
+            "http://127.0.0.1:8000",
+        ]
+
+    @property
+    def adv_reasoning_status(self) -> str:
+        """Evaluate status of optional advanced reasoning provider without throwing."""
+        if not self.adv_reasoning_enabled:
+            return "disabled"
+        if not self.adv_reasoning_url or not self.adv_reasoning_model:
+            return "not_configured"
+        url = self.adv_reasoning_url.strip()
+        is_local = url.startswith("http://127.0.0.1") or url.startswith("http://localhost")
+        if not is_local and not self.adv_reasoning_api_key:
+            return "key_not_set"
+        return "ready"
 
 
 settings = Settings()

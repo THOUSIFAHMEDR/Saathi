@@ -53,24 +53,33 @@ def _get_model_runtime_info() -> ModelRuntimeInfo:
         active_device=vision_service.device,
         cuda_available=vision_service.cuda_available,
         cuda_device_name=vision_service.cuda_name,
+        adv_reasoning_status=settings.adv_reasoning_status,
     )
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Preload cached AI models on startup so first user request avoids cold-start lag."""
+    """Preload cached AI models on startup in background so FastAPI binds and responds immediately."""
     settings.model_cache_dir.mkdir(parents=True, exist_ok=True)
     if settings.preload_models_on_startup:
-        for loader in (vision_service.load_model, speech_service.load_model, nlu_service.load_model):
+        import logging
+        import threading
+
+        def _bg_preload():
+            logger = logging.getLogger("saathi.startup")
+            logger.info("Non-blocking background AI model preloader started.")
+            for loader in (vision_service.load_model, speech_service.load_model, nlu_service.load_model):
+                try:
+                    loader()
+                except Exception as e:
+                    logger.warning("Background model loader warning: %s", e)
             try:
-                loader()
-            except Exception:
-                pass
-        # Pre-warm secondary YOLOE-26n open-vocab model in background (non-blocking for startup)
-        try:
-            vision_service.load_open_vocab_model()
-        except Exception:
-            pass
+                vision_service.load_open_vocab_model()
+            except Exception as e:
+                logger.warning("Background open-vocab loader warning: %s", e)
+            logger.info("Non-blocking background AI model preloader completed.")
+
+        threading.Thread(target=_bg_preload, daemon=True, name="saathi-model-preloader").start()
     yield
     session_store.stop_and_clear("default")
 

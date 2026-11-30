@@ -1,0 +1,48 @@
+# Git and VCS
+.git
+.gitignore
+.dockerignore
+
+# Virtual environments
+.venv
+venv
+ENV
+env
+
+# Python caches
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache
+.coverage
+htmlcov
+
+# Node / Frontend caches
+node_modules
+dist
+.vite
+frontend/node_modules
+frontend/dist
+frontend/.vite
+
+# AI model weights and caches (cached persistently via named volumes)
+.model_cache
+backend/.model_cache
+weights
+*.pt
+*.onnx
+*.bin
+*.safetensors
+mobileclip2_b.ts
+
+# Logs and temp files
+*.log
+kernel.errors.txt
+*.wav
+
+# Environment files
+.env
+.env.local
+.env.*
+!.env.example
